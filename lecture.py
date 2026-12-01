@@ -114,11 +114,12 @@ GROQ_TEXT = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]   
 GEMINI_TEXT_FALLBACK = os.environ.get("GEMINI_TEXT_FALLBACK", "1") == "1"      # only if every Groq text model fails
 class TooBig(Exception): pass
 
-def groq_chat(prompt, as_json=False, max_out=2500):
+def groq_chat(prompt, as_json=False, max_out=2500, first=None):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     last = None
-    for m in GROQ_TEXT:
+    order = ([first] + [x for x in GROQ_TEXT if x != first]) if first else GROQ_TEXT
+    for m in order:
         body = {"model": m, "messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": max_out}
         if as_json: body["response_format"] = {"type": "json_object"}
         if "gpt-oss" in m: body["reasoning_effort"] = "low"
@@ -311,18 +312,19 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 {"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"time":"MM:SS","text":str}]}
 For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
-def llm_json(prompt, transcript):
+def llm_json(prompt, transcript, first=None):
     if os.environ.get("GROQ_API_KEY"):
         try:
             blocks = split_lines(transcript, 900) if len(transcript.split()) > 1000 else [transcript]
             note = "\n(This is part %d of %d of the transcript; produce JSON for this part only, same schema.)" if len(blocks) > 1 else ""
             parts = []
             for n, b in enumerate(blocks):
+                print(f"STAGE 3 organise {n+1}/{len(blocks)}", flush=True)
                 ctx = ""
                 if parts:   # rolling context: where this block sits, so headings continue instead of restarting
                     hs = [x.get("heading", "") for p in parts for x in (p.get("sections") or []) if isinstance(x, dict)]
                     if hs: ctx = "\nSections already written for earlier parts (continue the lecture, do not repeat them): " + "; ".join(hs[-12:])
-                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + ctx + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500)))
+                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + ctx + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500, first=first)))
             return merge_json(parts)
         except Exception as e: print("groq json failed, falling back:", str(e)[:120], file=sys.stderr)
         if not GEMINI_TEXT_FALLBACK: raise RuntimeError("text generation failed on Groq")
@@ -515,6 +517,12 @@ def main():
     meta = f"Duration {int(total)//60} min | engines: {', '.join(engines)}"
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
+    if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
+        from concurrent.futures import ThreadPoolExecutor
+        jobs = [lambda: cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text, GROQ_TEXT[0])),
+                lambda: cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text, GROQ_TEXT[1])),
+                lambda: (cached(state, "figs"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+        with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
