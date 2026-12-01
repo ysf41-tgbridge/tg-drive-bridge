@@ -488,7 +488,7 @@ def stage(n, label): print(f"STAGE {n} {label}", flush=True)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); ap.add_argument("--title", default="")
-    ap.add_argument("--nofigs", action="store_true"); ap.add_argument("--topic", default=""); a = ap.parse_args()
+    ap.add_argument("--nofigs", action="store_true"); ap.add_argument("--topic", default=""); ap.add_argument("--transcript", default=""); a = ap.parse_args()
     out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True)
     if a.topic:   # "pictures for a lecture by name": no audio, topics come from the name
         stage(2, "topics")
@@ -500,7 +500,9 @@ def main():
     name = pathlib.Path(a.audio).stem
     title = a.title or name
     stage(1, "audio")
-    text, total, engines = build_transcript(a.audio, out, state)
+    if a.transcript:   # reuse an existing transcript: rebuild notes/questions/pictures without any audio call
+        text = open(a.transcript, encoding="utf-8").read(); total = duration(a.audio) if os.path.exists(a.audio) else 1440; engines = ["gemini native (earlier run)"]
+    else: text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     meta = f"Duration {int(total)//60} min | engines: {', '.join(engines)}"
     h = hashlib.md5(text.encode()).hexdigest()
