@@ -8,8 +8,17 @@ import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.reques
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHAIN = ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-CHUNK_S, MAX_S = 300, 360          # target / hard max chunk seconds
-VOCAB = ""                          # optional medical glossary, one term per line (kept short)
+CHUNK_S, MAX_S = 420, 480          # target / hard max chunk seconds (fewer seams)
+VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
+BUILTIN_VOCAB = ["pre-prostatic", "prostatic", "membranous", "bulbourethral", "corpus spongiosum",
+                 "corpus cavernosum", "navicular fossa", "perineal membrane", "internal pudendal",
+                 "internal iliac", "lateral horn cells", "ejaculatory duct", "كتاب القسم", "سيميستر"]
+
+def load_vocab():
+    terms = list(BUILTIN_VOCAB)
+    if VOCAB_FILE and os.path.exists(VOCAB_FILE):
+        terms += [l.strip() for l in open(VOCAB_FILE, encoding="utf-8") if l.strip()]
+    return terms[:40]
 
 class QuotaPause(Exception): pass
 
@@ -31,9 +40,9 @@ def plan_chunks(src, total):
 def sh_err(*a):
     r = subprocess.run(a, capture_output=True, text=True); return r.stdout + r.stderr
 
-def cut_opus(src, s, e, dst):
+def cut_audio(src, s, e, dst):
     sh("ffmpeg","-v","error","-y","-ss",f"{s:.2f}","-t",f"{e-s:.2f}","-i",src,"-ac","1","-ar","16000",
-       "-af","highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11","-c:a","libopus","-b:a","24k",dst)
+       "-af","highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11","-c:a","flac",dst)
 
 PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The speaker uses Egyptian Arabic mixed with English medical terms. "
  "Write Arabic speech in Arabic script. Write every English word and medical term in English (Latin) letters, in place, exactly as spoken; "
@@ -41,12 +50,15 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
  "Start with [MM:SS] and put a new [MM:SS] stamp about every 30 seconds (time within this excerpt). "
  "Quran verses and hadith get full Arabic diacritics (tashkeel) and the exact canonical wording; nothing else gets diacritics. "
  "Write English medical terms in lowercase (capitalise only proper nouns, eponyms, abbreviations and the first word of a sentence). Write all numbers with Western digits (0-9). Keep units as spoken. "
+ "Keep every spoken filler, self-question and repetition exactly as said (قالك، يعني، ها؟، عند إيه؟ and similar); never smooth them out and never drop them. "
  "Plain text only, no markdown, no HTML entities.")
 
+TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
+
 def call(model, parts, cfg=None, tries=5):
-    body = {"contents":[{"role":"user","parts":parts}]}
-    if cfg: body["generationConfig"] = cfg
     for i in range(tries):
+        body = {"contents":[{"role":"user","parts":parts}]}
+        if cfg: body["generationConfig"] = cfg
         req = urllib.request.Request(API.format(model), json.dumps(body).encode(),
               {"Content-Type":"application/json","x-goog-api-key":KEY})
         try:
@@ -60,6 +72,8 @@ def call(model, parts, cfg=None, tries=5):
                 if "PerDay" in msg or "per day" in msg.lower(): raise QuotaPause(msg[:200])
                 time.sleep(min(float(m.group(1)) + 2 if m else 30, 90)); continue
             if e.code in (500, 503, 504): time.sleep(8 * (i + 1)); continue
+            if e.code == 400 and cfg and "thinkingConfig" in cfg:
+                cfg = {k: v for k, v in cfg.items() if k != "thinkingConfig"}; continue
             raise
         except (KeyError, IndexError): time.sleep(5)
     raise RuntimeError("retries exhausted on " + model)
@@ -77,14 +91,27 @@ def groq(path):
         capture_output=True, text=True).stdout
     j = json.loads(r); return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
 
-def transcribe_chunk(state, path, tag):
+STRICT_PRIMARY = os.environ.get("STRICT_PRIMARY", "1") == "1"  # pause for quota resume instead of falling back to weaker engines
+
+def transcribe_chunk(state, path, tag, prev_tail=""):
     data = base64.b64encode(open(path,"rb").read()).decode()
-    parts = [{"text": PROMPT + (("\nGlossary (keep spelling):\n"+VOCAB) if VOCAB else "")}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
+    ptext = PROMPT
+    if prev_tail:
+        ptext += ("\nThe previous excerpt ended with these exact words:\n«" + prev_tail + "»\n"
+                  "Continue verbatim from the exact next spoken word; do NOT repeat or re-transcribe those words.")
+    vocab = load_vocab()
+    if vocab: ptext += "\nGlossary (keep this exact spelling when these terms are said):\n" + "\n".join(vocab)
+    parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/flac","data":data}}]
+    cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     for m in CHAIN:
         try:
-            return cached(state, tag + m + PROMPT, lambda: {"engine": m, "text": call(m, parts)})
-        except QuotaPause: paused = True; continue
+            return cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
+        except QuotaPause:
+            paused = True
+            if STRICT_PRIMARY and m == CHAIN[0]:
+                raise QuotaPause("primary model hit its daily free quota; pausing for cron resume")
+            continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
     if paused and not os.environ.get("GROQ_API_KEY"): raise QuotaPause("all Gemini engines hit their daily free quota")
     return cached(state, tag + "groq", lambda: {"engine": "groq-whisper (last resort)", "text": groq(path)})
@@ -99,16 +126,62 @@ def shift(text, off):
         return f"[{t//3600:02d}:{t%3600//60:02d}:{t%60:02d}]" if t >= 3600 else f"[{t//60:02d}:{t%60:02d}]"
     return re.sub(r"\[(\d{1,2}):(\d{2})\]", f, text)
 
+def dedupe_seam(prev, cur):
+    """drop a repeated prefix in cur that fuzzily matches the tail of prev (tail bleed)"""
+    import difflib
+    pw, cw = prev.split(), cur.split()
+    if not pw or not cw: return cur
+    tail, head = pw[-25:], cw[:25]
+    for n in range(min(len(tail), len(head)), 2, -1):
+        if difflib.SequenceMatcher(None, tail[-n:], head[:n]).ratio() >= 0.8:
+            return " ".join(cw[n:])
+    return cur
+
+RECON_PROMPT = """You are a proofreader for a verbatim transcript of an Egyptian-Arabic medical lecture with English medical terms.
+Fix ONLY the following, and touch nothing else:
+1. Chunk seams around these timestamps: {seams}. At each seam fix truncated/broken words, repeated tail bleed from the previous chunk, and dropped particles (الـ, للـ).
+2. Impossible English morphology (e.g. 'arterials supply' -> 'arterial supply', spurious plurals like 'passages for semen' -> 'passage for semen').
+3. Number anomalies: duplicated list numbers, spinal-level typos (digits next to C/T/L/S levels).
+4. Glued or broken Arabic words (e.g. بصال -> بص الـ).
+5. Quran verses and hadith: exact canonical wording with full diacritics; remove stray diacritics elsewhere.
+6. Restore clipped English words (missing first letters, e.g. 'الinary bladder' -> 'urinary bladder') and, only when the intended term is unambiguous from medical context, de-transliterate Arabic-script spellings of English terms (e.g. البلفس -> pelvis, البيرنيال -> perineal, الانفيور فيسيكال -> inferior vesical).
+Keep every [MM:SS] stamp where it is, keep all spoken fillers and self-questions, keep the order and content. Return ONLY the full corrected transcript as plain text."""
+
+def reconcile(state, text, seams):
+    if not seams: return text
+    def go():
+        p = RECON_PROMPT.replace("{seams}", ", ".join(seams)) + "\n\nTRANSCRIPT:\n" + text
+        for m in CHAIN[:2]:
+            try:
+                return call(m, [{"text": p}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
+            except QuotaPause: continue
+            except Exception as e: print("recon failed", m, str(e)[:100], file=sys.stderr)
+        return text
+    try:
+        out = cached(state, "recon" + hashlib.md5(text.encode()).hexdigest(), go)
+    except QuotaPause:
+        print("recon skipped: daily quota", file=sys.stderr); return text
+    return out if 0.85 < len(out) / max(len(text), 1) < 1.15 else text
+
 def build_transcript(src, out, state):
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
+    prev_text = ""
     for i, (s, e) in enumerate(chunks):
-        p = state / f"c{i:03d}.ogg"
+        p = state / f"c{i:03d}.flac"
         if not p.exists() or p.stat().st_size < 1000:
-            tp = str(p) + ".part.ogg"; cut_opus(src, s, e, tp); os.replace(tp, p)
-        r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}")
-        engines.add(r["engine"]); parts.append(shift(clean(r["text"]).strip(), s))
+            tp = str(p) + ".part.flac"; cut_audio(src, s, e, tp); os.replace(tp, p)
+        tail = " ".join(prev_text.split()[-TAIL_WORDS:]) if prev_text else ""
+        r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", tail)
+        engines.add(r["engine"])
+        cur = clean(r["text"]).strip()
+        if prev_text: cur = dedupe_seam(prev_text, cur)
+        prev_text = cur
+        parts.append(shift(cur, s))
         print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
-    return "\n\n".join(parts), total, sorted(engines)
+    seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
+    text = "\n\n".join(parts)
+    print("STAGE 2 reconcile", flush=True)
+    return reconcile(state, text, seams), total, sorted(engines)
 
 # ---------- notes / questions ----------
 NOTES_PROMPT = """You are a medical-school study-notes writer. From the lecture transcript below produce STUDY NOTES IN ENGLISH (medical terms stay English) as JSON only.
