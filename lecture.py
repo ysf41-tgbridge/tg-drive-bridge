@@ -242,6 +242,8 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
 
 def clean(t):
     t = html.unescape(html.unescape(t))
+    t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
+    t = re.sub(r"^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n", "", t)   # chatty lead-in line
     return t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
 def shift(text, off):
@@ -324,13 +326,13 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
-def gemini_json(prompt, body, max_out=30000):
+def gemini_json(prompt, body, max_out=30000, think="medium"):
     """one call with the WHOLE transcript (long context): coherent notes, no per-block seams. Returns parsed JSON or raises."""
     last = None
     for m in GEM_TEXT:
         if m.endswith("@2") and not KEY2: continue
         try:
-            t = call(m, [{"text": prompt + "\n\nINPUT:\n" + body}], {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": max_out, "thinkingConfig": {"thinkingLevel": "medium"}}, tries=2)
+            t = call(m, [{"text": prompt + "\n\nINPUT:\n" + body}], {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": max_out, "thinkingConfig": {"thinkingLevel": think}}, tries=2)
             t = t.strip()
             if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
             j = json.loads(t)
@@ -372,7 +374,7 @@ REVIEW_NOTES = """You are a senior medical educator checking student notes writt
 Return the corrected notes as JSON in EXACTLY the same schema. Rules:
 1. Keep everything the lecturer said, in the lecturer's order. Never delete a testable fact the lecturer said.
 2. Every fact must be supported by the transcript. Remove or fix anything invented, and fix numbers that differ from the transcript.
-3. If the lecturer's statement conflicts with standard textbooks (Gray's, Moore, Netter, Guyton, Robbins), KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
+3. AUDIT EVERY number (lengths, levels, counts), nerve, artery, vein, lymph drainage, innervation type (sympathetic vs parasympathetic vs somatic), muscle, classification and superlative against standard textbooks (Gray's, Moore, Netter, Guyton, Robbins). If the lecturer's statement conflicts with them, KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
 4. If the transcript wording itself looks like an ASR slip (e.g. an impossible number or term), write the most likely correct term and add " [CHECK: heard as ...]".
 5. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
 
@@ -387,7 +389,7 @@ Return the corrected questions as JSON in EXACTLY the same schema. Rules:
 def review(kind_prompt, label, data, transcript):
     if os.environ.get("REVIEW", "1") != "1": return data
     try:
-        out = gemini_json(kind_prompt, label + " JSON:\n" + json.dumps(data, ensure_ascii=False) + "\n\nTRANSCRIPT:\n" + transcript, max_out=40000)
+        out = gemini_json(kind_prompt, label + " JSON:\n" + json.dumps(data, ensure_ascii=False) + "\n\nTRANSCRIPT:\n" + transcript, max_out=40000, think="high")
         ok = (label.startswith("NOTES") and out.get("sections")) or (label.startswith("QUESTIONS") and out.get("mcq"))
         return out if ok else data
     except Exception as e: print("review skipped", str(e)[:100], file=sys.stderr); return data
@@ -546,7 +548,7 @@ def wiki_images(query):
 
 USED = set()
 def get_figure(state, query):
-    if re.search(r"penis|penile|glans|foreskin|scrot|testi|genital|phallus|erect|sperm|semen|vas deferens|spongios|cavernos", query, re.I): return None
+    if re.search(r"penis|penile|glans|foreskin|scrot|testi|genital|phallus|erect|sperm|semen|vas deferens|spongios|cavernos|male urethra|urethra|prostat|reproductive|ejaculat|catheter|epididym|bulbo", query, re.I): return None   # standing rule (Yusuf): no figures of male genital/urethral anatomy at all
     def go():
         c = []
         try: c += wiki_images(query)
@@ -570,7 +572,7 @@ def get_figure(state, query):
         # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
         c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
         c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen", x["title"] + " " + x["caption"], re.I)]   # standing rule: never any penis/genital figure
+        c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|male urethra|laid open|urethra", x["title"] + " " + x["caption"], re.I)]   # standing rule: never any penis/genital figure
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
