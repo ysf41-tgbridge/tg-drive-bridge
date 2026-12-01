@@ -96,7 +96,7 @@ def call(model, parts, cfg=None, tries=5):
                 time.sleep(min(float(m.group(1)) + 2 if m else 30, 90)); continue
             if e.code in (500, 503, 504):
                 # 503s may count against the free daily quota: one jittered retry, then give up on this model
-                if i == 0: time.sleep(50 + (hash(model) % 15)); continue
+                if i == 0: time.sleep(4); continue          # fast fail: the next engine (or Groq) is quicker than waiting
                 raise RuntimeError("model overloaded (503): " + model)
             if e.code == 400 and cfg and "thinkingConfig" in cfg:
                 cfg = {k: v for k, v in cfg.items() if k != "thinkingConfig"}; continue
@@ -187,6 +187,7 @@ GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lecture
 5. Output ONLY the repaired transcript."""
 STRICT_PRIMARY = os.environ.get("STRICT_PRIMARY", "1") == "1"  # pause for quota resume instead of falling back to weaker engines
 
+ENGINE_FAILS = 0
 def transcribe_chunk(state, path, tag, prev_tail=""):
     data = base64.b64encode(open(path,"rb").read()).decode()
     ptext = PROMPT
@@ -199,7 +200,9 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     ex = exhausted(state)
+    global ENGINE_FAILS
     for m in CHAIN:
+        if ENGINE_FAILS >= 3 and os.environ.get("GROQ_API_KEY"): break   # circuit breaker: Gemini is overloaded right now, go to Groq at once
         if m in ex: paused = True; continue   # known daily-capped today (Pacific)
         if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
             continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
@@ -207,7 +210,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
             return cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
         except QuotaPause:
             paused = True; mark_exhausted(state, m); continue
-        except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
+        except Exception as e: ENGINE_FAILS += 1; print("engine failed", m, str(e)[:120], file=sys.stderr)
     if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
         def g():
             raw = groq(path)
