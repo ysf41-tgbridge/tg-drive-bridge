@@ -454,6 +454,7 @@ def http(req, tries=5):
 
 def trim(c, n=220):
     c = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", c))).strip()
+    c = re.sub(r"^(Title|Description)\s+", "", c)
     if len(c) <= n: return c
     k = c[:n].rfind(". ")
     return c[:k+1] if k > 80 else c[:n].rsplit(" ", 1)[0] + "..."
@@ -508,6 +509,13 @@ def get_figure(state, query):
             t = x["title"] + " " + x["caption"]
             return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
         c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
+        if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
+            c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
+        # English labels only: reject figures whose file name or caption is in another language
+        c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
+        # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
+        c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
+        c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
         if not re.search(r"penil|penis|spongios|navicular|glans|foreskin|corpus", query, re.I):   # no penis diagrams unless the topic itself is penile
             c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi", x["title"] + " " + x["caption"], re.I)]
         stem = lambda ws: {w[:5] for w in ws}
@@ -520,7 +528,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig9" + query, go)
+    try: return cached(state, "fig11" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
