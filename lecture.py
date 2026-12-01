@@ -444,27 +444,27 @@ def _sim(a, b):
     a, b = _norm(a), _norm(b)
     return len(a & b) / max(1, min(len(a), len(b))) if a and b else 0
 def _bsim(u, t):
-    a = " ".join(x if isinstance(x, str) else x.get("text", "") for x in u.get("bullets", []))
-    b = " ".join(x if isinstance(x, str) else x.get("text", "") for x in t.get("bullets", []))
+    a = " ".join(x if isinstance(x, str) else x.get("text", "") for x in (u.get("bullets") or []))
+    b = " ".join(x if isinstance(x, str) else x.get("text", "") for x in (t.get("bullets") or []))
     return _sim(a, b) if a and b else 0
 def dedupe_notes(d):
     """merge repeated topics/bullets/callouts coming from separate chunks into one coherent note"""
     topics = []   # (section_idx, topic)
     out = []
-    for s in d.get("sections", []):
+    for s in (d.get("sections") or []):
         ns = dict(s, topics=[])
         for t in s.get("topics", []):
             m = next((u for u in topics if (_sim(u["heading"], t["heading"]) >= 0.6 or _bsim(u, t) >= 0.5) and len(_norm(u["heading"])) > 0), None)
             if m:
-                for b in t.get("bullets", []):
+                for b in (t.get("bullets") or []):
                     if not any(_sim(b, x) >= 0.75 for x in m["bullets"]): m["bullets"].append(b)
-                for c in t.get("callouts", []):
+                for c in (t.get("callouts") or []):
                     if not any(_sim(c["text"], x["text"]) >= 0.75 for x in m.setdefault("callouts", [])): m["callouts"].append(c)
                 if not m.get("table") and t.get("table"): m["table"] = t["table"]
                 if not m.get("figure_query") and t.get("figure_query"): m["figure_query"] = t["figure_query"]
                 continue
-            orig = t.get("bullets", [])
-            t = dict(t, bullets=[], callouts=list(t.get("callouts", [])))
+            orig = (t.get("bullets") or [])
+            t = dict(t, bullets=[], callouts=list((t.get("callouts") or [])))
             for b in orig:
                 if not any(_sim(b, x) >= 0.75 for x in t["bullets"]): t["bullets"].append(b)
             topics.append(t); ns["topics"].append(t)
@@ -473,7 +473,7 @@ def dedupe_notes(d):
     seen = []
     for sec in out:
         for t in sec["topics"]:
-            t["callouts"] = [c for c in t.get("callouts", []) if not any(_sim(c["text"], x) >= 0.85 for x in seen) and not seen.append(c["text"])]
+            t["callouts"] = [c for c in (t.get("callouts") or []) if not any(_sim(c["text"], x) >= 0.85 for x in seen) and not seen.append(c["text"])]
     return dict(d, sections=out)
 
 FIGSEEN = set()
@@ -484,11 +484,11 @@ def render_notes(d, meta, state=None):
         h += f"<div class=sec><b>{i:02d}</b>{E(s['heading'])}</div>"
         for t in s["topics"]:
             h += f"<div class=topic>{E(t['heading'])}</div><ul>"
-            for b in t.get("bullets", []):
-                if isinstance(b, dict): h += f"<li>{E(b['text'])}<ul>" + "".join(f"<li>{E(c)}</li>" for c in b.get('children', [])) + "</ul></li>"
+            for b in (t.get("bullets") or []):
+                if isinstance(b, dict): h += f"<li>{E(b['text'])}<ul>" + "".join(f"<li>{E(c)}</li>" for c in (b.get('children') or [])) + "</ul></li>"
                 else: h += f"<li>{E(b)}</li>"
             h += "</ul>"
-            for c in t.get("callouts", []):
+            for c in (t.get("callouts") or []):
                 cls = "mcq" if c["type"].startswith("MCQ") else ("wr" if c["type"].startswith("WRITTEN") else "imp")
                 h += f"<div class='box {cls}'><h6>{E(c['type'])}</h6>{E(c['text'])}</div>"
             if state is not None and t.get("figure_query"):
@@ -508,7 +508,7 @@ def short_html(x):
 
 def _shuffle_mcq(d):
     rng = random.Random()
-    for q in d.get("mcq", []):
+    for q in (d.get("mcq") or []):
         ch, ans = q.get("choices", []), q.get("answer", "")
         if len(ch) != 4 or ans not in "ABCD": continue
         old_i = "ABCD".index(ans)
