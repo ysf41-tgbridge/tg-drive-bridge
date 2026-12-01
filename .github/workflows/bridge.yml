@@ -34,7 +34,9 @@ jobs:
           cache: pip
       - name: system packages (ffmpeg, fonts)
         if: steps.chk.outputs.skip != '1'
-        run: (fc-list | grep -qi 'NotoNaskhArabic\|Noto Sans Arabic' && command -v ffmpeg >/dev/null) || (sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core fonts-noto-ui-core fonts-dejavu-core || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-noto-ui-core fonts-dejavu-core))
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
+          fc-list | grep -qi 'noto.*arabic' || sudo apt-get install -y -qq --no-install-recommends fonts-noto-core fonts-dejavu-core || { sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core; }
       - run: pip install -r requirements.txt
         if: steps.chk.outputs.skip != '1'
       - name: restore transcription cache
