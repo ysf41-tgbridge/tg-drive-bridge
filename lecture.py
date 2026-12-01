@@ -29,7 +29,7 @@ def mark_exhausted(state, m):
     except Exception: d = {}
     d[m] = pt_today(); f.write_text(json.dumps(d))
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-CHUNK_S, MAX_S = 720, 780          # target / hard max chunk seconds (fewer seams)
+CHUNK_S, MAX_S = int(os.environ.get("CHUNK_S", 270)), int(os.environ.get("MAX_S", 330))          # target / hard max chunk seconds (fewer seams)
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
 BUILTIN_VOCAB = ["pre-prostatic", "prostatic", "membranous", "bulbourethral", "corpus spongiosum",
                  "corpus cavernosum", "navicular fossa", "perineal membrane", "internal pudendal",
@@ -198,7 +198,11 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                   "Continue verbatim from the exact next spoken word; do NOT repeat or re-transcribe those words.")
     vocab = load_vocab()
     if vocab: ptext += "\nGlossary (keep this exact spelling when these terms are said):\n" + "\n".join(vocab)
+    dur_s = duration(path); min_w = int(dur_s / 60 * float(os.environ.get("MIN_WPM", 55)))
+    ptext += (f"\nThis excerpt is {dur_s/60:.1f} minutes long. A complete transcript of continuous speech has roughly {int(dur_s/60*110)} words. "
+              "Transcribe to the very end of the audio; do not stop early, do not summarise, do not skip any passage.")
     parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
+    best = None
     cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     ex = exhausted(state)
@@ -209,10 +213,16 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
         if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
             continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
         try:
-            return cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
+            res = cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
+            w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
+            if w >= min_w: return res
+            print(f"chunk too short on {m}: {w} words < {min_w}; trying the next engine", file=sys.stderr, flush=True)
+            if best is None or w > best[0]: best = (w, res)
+            continue
         except QuotaPause:
             paused = True; mark_exhausted(state, m); continue
         except Exception as e: ENGINE_FAILS += 1; print("engine failed", m, str(e)[:120], file=sys.stderr)
+    if best is not None and best[0] >= min_w * 0.6: return best[1]
     if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
         def g():
             raw = groq(path)
