@@ -8,11 +8,15 @@ import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.reques
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
 KEY2 = os.environ.get("GEMINI_API_KEY2", "")   # second AI Studio project on the same account (user-approved), a quota tier before Groq
-if KEY2:
-    CHAIN = CHAIN[:5] + [m + "@2" for m in CHAIN[:5]] + CHAIN[5:]
-STRONG = 10 if KEY2 else 5   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+KEY3 = os.environ.get("GEMINI_API_KEY3", "")   # third project, same approved pattern
+KEYS = {"2": KEY2, "3": KEY3}
+for _suf in ("2", "3"):
+    if KEYS[_suf]:
+        CHAIN = CHAIN[:5] + [m + "@" + _suf for m in CHAIN[:5]] + CHAIN[5:]
+STRONG = 5 * (1 + sum(1 for _s in ("2", "3") if KEYS[_s]))   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
-if KEY2: TEXT_CHAIN = TEXT_CHAIN + [m + "@2" for m in TEXT_CHAIN]
+for _suf in ("2", "3"):
+    if KEYS[_suf]: TEXT_CHAIN = TEXT_CHAIN + [m + "@" + _suf for m in TEXT_CHAIN[:3]]
 
 def pt_today():
     from datetime import datetime, timezone, timedelta
@@ -78,7 +82,8 @@ TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation contex
 
 def call(model, parts, cfg=None, tries=5):
     key = KEY
-    if model.endswith("@2"): model, key = model[:-2], KEY2
+    _mk = re.search(r"@(\d)$", model)
+    if _mk: model, key = model[:-2], KEYS.get(_mk.group(1), "")
     for i in range(tries):
         body = {"contents":[{"role":"user","parts":parts}]}
         if cfg: body["generationConfig"] = cfg
@@ -348,11 +353,13 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. RULES: (a) never two questions on the same fact; (b) every point the lecturer called written/exam/important gets at least one question; (c) never ask about something the lecturer did not state (no 'function of X' if he gave none); (d) the four choices must be mutually exclusive, exactly one correct, and the question wording exact on superlatives (say 'narrowest segment' or 'least dilatable' when that is what he meant); (e) put the correct choice in any position (choices get shuffled later by code); (f) use the lecturer's terms and the department textbook's naming consistently; (g) at least 30% of the MCQs must be clinical/application vignettes (e.g. catheterization injury, infection, nerve lesion) built only from facts the lecturer said; (h) distractors must be plausible and from the SAME anatomical category as the answer (another part/artery/nerve of the same region - never an obviously unrelated or cross-gender option); (i) short questions must target comparisons, exam traps and 'why/how' reasoning (e.g. sphincter vs meatus, why catheterization needs traction), not rephrase the MCQs. 15-25 MCQs, 8-12 short questions, and 'hints' (REQUIRED, at least 4 items, never empty: each time the lecturer said this is important / will come in the exam / written question, citing the EARLIEST [MM:SS] time the point appears, never a repeated later mention) = places where the lecturer said it is important / in the exam. Plain text only."""
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
+if KEY3: GEM_TEXT = GEM_TEXT + ["gemini-3-flash-preview@3", "gemini-3.5-flash@3"]
 def gemini_json(prompt, body, max_out=30000, think="medium"):
     """one call with the WHOLE transcript (long context): coherent notes, no per-block seams. Returns parsed JSON or raises."""
     last = None
     for m in GEM_TEXT:
-        if m.endswith("@2") and not KEY2: continue
+        _sk = re.search(r"@(\d)$", m)
+        if _sk and not KEYS.get(_sk.group(1)): continue
         try:
             t = call(m, [{"text": prompt + "\n\nINPUT:\n" + body}], {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": max_out, "thinkingConfig": {"thinkingLevel": think}}, tries=4)
             t = t.strip()
