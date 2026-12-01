@@ -88,7 +88,10 @@ def call(model, parts, cfg=None, tries=5):
                 m = re.search(r"retry in ([\d.]+)s", msg)
                 if "PerDay" in msg or "per day" in msg.lower(): raise QuotaPause(msg[:200])
                 time.sleep(min(float(m.group(1)) + 2 if m else 30, 90)); continue
-            if e.code in (500, 503, 504): time.sleep(8 * (i + 1)); continue
+            if e.code in (500, 503, 504):
+                # 503s may count against the free daily quota: one jittered retry, then give up on this model
+                if i == 0: time.sleep(50 + (hash(model) % 15)); continue
+                raise RuntimeError("model overloaded (503): " + model)
             if e.code == 400 and cfg and "thinkingConfig" in cfg:
                 cfg = {k: v for k, v in cfg.items() if k != "thinkingConfig"}; continue
             raise
