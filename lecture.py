@@ -243,7 +243,8 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
 def clean(t):
     t = html.unescape(html.unescape(t))
     t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
-    t = re.sub(r"^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n", "", t)   # chatty lead-in line
+    t = re.sub(r"(?im)^\s*(sure|certainly|okay|ok|here is|here's|here are|i hope|hope this|let me know|of course|absolutely)\b[^\n]*\n?", "", t)   # model chatter, anywhere in the chunk
+    t = re.sub(r"(?m)^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n?", "", t)
     return t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
 def shift(text, off):
@@ -262,6 +263,27 @@ def dedupe_seam(prev, cur):
         if difflib.SequenceMatcher(None, tail[-n:], head[:n]).ratio() >= 0.8:
             return " ".join(cw[n:])
     return cur
+
+def dedupe_global(text):
+    """drop sentences that repeat an earlier sentence (model echoes the end of a neighbouring chunk, or loops)"""
+    import difflib
+    toks = re.split(r"(\[\d{1,2}:\d{2}(?::\d{2})?\])", text)
+    seen, out, words_seen, dropped = [], [], 0, 0
+    for tk in toks:
+        if re.fullmatch(r"\[\d{1,2}:\d{2}(?::\d{2})?\]", tk): out.append(tk); continue
+        sents = re.split(r"(?<=[.!?؟…])\s+", tk)
+        keep = []
+        for sn in sents:
+            norm = re.sub(r"[^\w\s]", "", sn.lower()).split()
+            if len(norm) >= 7:
+                key = " ".join(norm)
+                dup = any(abs(words_seen - pos) > 25 and (key == k or difflib.SequenceMatcher(None, key, k).ratio() >= 0.93) for k, pos in seen[-400:])
+                if dup: dropped += 1; words_seen += len(norm); continue
+                seen.append((key, words_seen))
+            words_seen += len(norm); keep.append(sn)
+        out.append(" ".join(keep))
+    if dropped: print("dedupe_global dropped", dropped, "repeated sentences", file=sys.stderr)
+    return "".join(out)
 
 RECON_PROMPT = """You are a proofreader for a verbatim transcript of an Egyptian-Arabic medical lecture with English medical terms.
 Fix ONLY the following, and touch nothing else:
@@ -314,16 +336,16 @@ def build_transcript(src, out, state):
     seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
     text = "\n\n".join(parts)
     print("STAGE 2 reconcile", flush=True)
-    return reconcile(state, text, seams), total, sorted(engines)
+    return dedupe_global(reconcile(state, text, seams)), total, sorted(engines)
 
 # ---------- notes / questions ----------
 NOTES_PROMPT = """You are a medical-school study-notes writer. From the lecture transcript below produce STUDY NOTES IN ENGLISH (medical terms stay English) as JSON only.
 Schema: {"title":str,"sections":[{"heading":str,"topics":[{"heading":str,"bullets":[str|{"text":str,"children":[str]}],
-"callouts":[{"type":"MCQ POINT"|"IMPORTANT","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
-Rules: figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
+"callouts":[{"type":"MCQ POINT"|"IMPORTANT"|"WRITTEN EXAM","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
+Rules: figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); give EACH major subject its own top-level section (e.g. male urethra, female urethra) with a clear heading; callout type may also be "WRITTEN EXAM" for anything the lecturer said is a written/exam question or stressed repeatedly (use these generously, they are the high-yield points); mark low-yield items the lecturer said are not important with the bullet prefix "(low-yield) "; keep the lecturer's own terms and names of the department textbook; the LAST section must be a "Quick comparison" section with one table comparing the subjects (length, parts, function, sphincters, blood supply, lymphatics, clinical) and a one-line step-by-step "pathway" bullet; neuro/vascular supply and lymphatics get ONE combined table; every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
 Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS the doctor stressed or hinted at, in English, as JSON only:
 {"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"time":"MM:SS","text":str}]}
-For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
+For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. RULES: (a) never two questions on the same fact; (b) every point the lecturer called written/exam/important gets at least one question; (c) never ask about something the lecturer did not state (no 'function of X' if he gave none); (d) the four choices must be mutually exclusive, exactly one correct, and the question wording exact on superlatives (say 'narrowest segment' or 'least dilatable' when that is what he meant); (e) the correct letter must be spread across A-D; (f) use the lecturer's terms and the department textbook's naming consistently. 15-25 MCQs, 8-12 short questions, and 'hints' (REQUIRED, at least 4 items, never empty: each time the lecturer said this is important / will come in the exam / written question, with its [MM:SS] time) = places where the lecturer said it is important / in the exam. Plain text only."""
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
 def gemini_json(prompt, body, max_out=30000, think="medium"):
@@ -386,10 +408,11 @@ Return the corrected questions as JSON in EXACTLY the same schema. Rules:
 4. Wording of superlatives (narrowest, longest, only, always) must be exactly accurate; rewrite if ambiguous.
 5. short[].doctor_quote must be copied verbatim from the transcript or be empty. Plain text only."""
 
-def review(kind_prompt, label, data, transcript):
+def review(kind_prompt, label, data, transcript, notes=None):
     if os.environ.get("REVIEW", "1") != "1": return data
     try:
-        out = gemini_json(kind_prompt, label + " JSON:\n" + json.dumps(data, ensure_ascii=False) + "\n\nTRANSCRIPT:\n" + transcript, max_out=40000, think="high")
+        ctx = ("\n\nREVIEWED NOTES (same lecture, already checked; use the same names, numbers and [CHECK] flags, never contradict them):\n" + json.dumps(notes, ensure_ascii=False)) if notes else ""
+        out = gemini_json(kind_prompt, label + " JSON:\n" + json.dumps(data, ensure_ascii=False) + ctx + "\n\nTRANSCRIPT:\n" + transcript, max_out=40000, think="high")
         ok = (label.startswith("NOTES") and out.get("sections")) or (label.startswith("QUESTIONS") and out.get("mcq"))
         return out if ok else data
     except Exception as e: print("review skipped", str(e)[:100], file=sys.stderr); return data
@@ -401,7 +424,7 @@ CSS = """@page{size:A4;margin:16mm 14mm 18mm}*{box-sizing:border-box}body{font-f
 .sec{background:#0f766e;color:#fff;padding:6px 12px;border-radius:8px;font-weight:700;margin:16px 0 8px;break-after:avoid}.sec b{opacity:.7;margin-right:8px}
 .topic{background:#e6f4f1;border-radius:14px;padding:3px 12px;font-weight:700;margin:10px 0 4px;display:inline-block;break-after:avoid}
 ul{margin:2px 0 6px 18px;padding:0}li{margin:2px 0}.box{border-radius:8px;padding:7px 11px;margin:7px 0;break-inside:avoid;border-left:5px solid}
-.mcq{background:#f3ecff;border-color:#7c3aed}.imp{background:#fdecec;border-color:#dc2626}.box h6{margin:0 0 2px;font-size:8.5pt;letter-spacing:.06em}
+.mcq{background:#f3ecff;border-color:#7c3aed}.imp{background:#fdecec;border-color:#dc2626}.wr{background:#fff4d6;border-color:#d97706}.box h6{margin:0 0 2px;font-size:8.5pt;letter-spacing:.06em}
 table{border-collapse:collapse;width:100%;margin:8px 0;break-inside:avoid}th{background:#0f766e;color:#fff}th,td{border:1px solid #9bb;padding:4px 7px;text-align:left;font-size:10pt}caption{caption-side:top;text-align:left;font-weight:700;padding:3px 0}
 .ar{direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Noto Sans Arabic','Noto Sans',serif;font-size:12.5pt;line-height:2}
 .ts{direction:ltr;display:inline-block;background:#0f766e;color:#fff;border-radius:10px;padding:0 8px;font-size:8.5pt;margin:0 0 3px;font-family:'DejaVu Sans',sans-serif}
@@ -461,7 +484,7 @@ def render_notes(d, meta, state=None):
                 else: h += f"<li>{E(b)}</li>"
             h += "</ul>"
             for c in t.get("callouts", []):
-                cls = "mcq" if c["type"].startswith("MCQ") else "imp"
+                cls = "mcq" if c["type"].startswith("MCQ") else ("wr" if c["type"].startswith("WRITTEN") else "imp")
                 h += f"<div class='box {cls}'><h6>{E(c['type'])}</h6>{E(c['text'])}</div>"
             if state is not None and t.get("figure_query"):
                 f = get_figure(state, t["figure_query"])
@@ -482,7 +505,7 @@ def render_questions(d, meta):
     for i, q in enumerate(d["mcq"], 1):
         h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
     h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x) for x in d["short"])
-    h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x['time'])}</span> {E(x['text'])}</li>" for x in d.get("hints", [])) + "</ul>"
+    if d.get("hints"): h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x.get('time',''))}</span> {E(x.get('text',''))}</li>" for x in d["hints"]) + "</ul>"
     return page(d["title"], h)
 
 def render_verbatim(text, title, meta):
@@ -648,13 +671,13 @@ def main():
     stage(3, "organise")
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
-        jobs = [lambda: cached(state, "notes3"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
-                lambda: cached(state, "q3"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text)),
+        jobs = [lambda: cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
+                lambda: cached(state, "q4"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes3"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q3"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text)), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q4"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
