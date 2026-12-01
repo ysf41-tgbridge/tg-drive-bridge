@@ -6,7 +6,8 @@ Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.stat
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
-CHAIN = ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
+CHAIN = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
+STRONG = 2   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 CHUNK_S, MAX_S = 420, 480          # target / hard max chunk seconds (fewer seams)
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
@@ -105,15 +106,15 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     for m in CHAIN:
+        if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
+            continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
         try:
             return cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
         except QuotaPause:
-            paused = True
-            if STRICT_PRIMARY and m == CHAIN[0]:
-                raise QuotaPause("primary model hit its daily free quota; pausing for cron resume")
-            continue
+            paused = True; continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
-    if paused and not os.environ.get("GROQ_API_KEY"): raise QuotaPause("all Gemini engines hit their daily free quota")
+    if paused:
+        raise QuotaPause("strong engines hit their daily free quota; pausing for cron resume")
     return cached(state, tag + "groq", lambda: {"engine": "groq-whisper (last resort)", "text": groq(path)})
 
 def clean(t):
@@ -316,6 +317,7 @@ def get_figure(state, query):
             t = x["title"] + " " + x["caption"]
             return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
         c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
+        c = [x for x in c if words & set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))]
         if not c: return None
         c.sort(key=lambda x: -score(x))
         c = [x for x in c if x["title"] not in USED] or c
@@ -323,13 +325,17 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig5" + query, go)
+    try: return cached(state, "fig6" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f):
     if not f: return ""
     return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(html.unescape(f['caption']))}</div>"
             f"<div class=credit>{E(f['title'][5:])} | {E(f['author'])} | {E(f['license'])} | commons.wikimedia.org</div></div>")
+
+TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
+{"title":str,"topics":[{"heading":str,"query":str}]}
+query rules: a short English Wikimedia-style search phrase for a labelled diagram of that subtopic; it MUST contain the specific anatomical/medical terms of the subtopic (e.g. 'nephron structure diagram', 'renal artery blood supply', 'juxtaglomerular apparatus'); never the bare word 'anatomy' alone."""
 
 FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, lecture order) as JSON only:
 {"title":str,"topics":[{"heading":str,"query":str}]}  where query = short English Wikimedia-Commons style search phrase for a labelled anatomy/pathology/physiology diagram of that topic. Only topics really covered."""
@@ -356,7 +362,7 @@ def main():
     out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True)
     if a.topic:   # "pictures for a lecture by name": no audio, topics come from the name
         stage(2, "topics")
-        d = cached(state, "ptopic" + a.topic, lambda: llm_json(FIG_PROMPT, "LECTURE NAME: " + a.topic))
+        d = cached(state, "ptopic2" + a.topic, lambda: llm_json(TOPIC_PROMPT.replace("__NAME__", a.topic), "Only the lecture name is given; produce the subtopic list from the name."))
         d["title"] = a.title or a.topic
         stage(3, "pictures"); ph, n = render_pictures(d, state)
         if not n: print("no pictures found"); sys.exit(3)
