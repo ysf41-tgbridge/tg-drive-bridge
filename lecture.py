@@ -313,7 +313,26 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 {"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"time":"MM:SS","text":str}]}
 For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
+GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
+def gemini_json(prompt, body, max_out=30000):
+    """one call with the WHOLE transcript (long context): coherent notes, no per-block seams. Returns parsed JSON or raises."""
+    last = None
+    for m in GEM_TEXT:
+        if m.endswith("@2") and not KEY2: continue
+        try:
+            t = call(m, [{"text": prompt + "\n\nINPUT:\n" + body}], {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": max_out, "thinkingConfig": {"thinkingLevel": "medium"}}, tries=2)
+            t = t.strip()
+            if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
+            j = json.loads(t)
+            if isinstance(j, list): j = j[0] if j else {}
+            if isinstance(j, dict) and j: print("gemini text ok", m, flush=True); return j
+        except Exception as e: last = f"{m} {str(e)[:100]}"; print("gemini text failed", last, file=sys.stderr)
+    raise RuntimeError("gemini text failed: " + str(last))
+
 def llm_json(prompt, transcript, first=None):
+    if os.environ.get("GEMINI_WHOLE", "1") == "1" and len(transcript.split()) < 30000:
+        try: return gemini_json(prompt, transcript)
+        except Exception as e: print("whole-transcript gemini unavailable, using Groq blocks:", str(e)[:100], file=sys.stderr)
     if os.environ.get("GROQ_API_KEY"):
         try:
             blocks = split_lines(transcript, 900) if len(transcript.split()) > 1000 else [transcript]
@@ -338,6 +357,30 @@ def llm_json(prompt, transcript, first=None):
             return j
         except Exception as e: print("json engine failed", m, str(e)[:100], file=sys.stderr)
     raise RuntimeError("notes generation failed on all engines")
+
+REVIEW_NOTES = """You are a senior medical educator checking student notes written from a lecture. INPUT has the NOTES JSON and the lecture TRANSCRIPT.
+Return the corrected notes as JSON in EXACTLY the same schema. Rules:
+1. Keep everything the lecturer said, in the lecturer's order. Never delete a testable fact the lecturer said.
+2. Every fact must be supported by the transcript. Remove or fix anything invented, and fix numbers that differ from the transcript.
+3. If the lecturer's statement conflicts with standard textbooks (Gray's, Moore, Netter, Guyton, Robbins), KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
+4. If the transcript wording itself looks like an ASR slip (e.g. an impossible number or term), write the most likely correct term and add " [CHECK: heard as ...]".
+5. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
+
+REVIEW_Q = """You are a senior medical educator checking exam questions written from a lecture. INPUT has the QUESTIONS JSON and the lecture TRANSCRIPT.
+Return the corrected questions as JSON in EXACTLY the same schema. Rules:
+1. Each MCQ must have exactly ONE defensible correct answer according to the LECTURE; fix the answer letter if wrong, fix distractors that are also correct, and make 'why' cite the lecture point.
+2. Remove any question not supported by the lecture. Keep 15-25 MCQs and 8-12 short questions.
+3. If the lecture's answer conflicts with standard textbooks (Gray's, Moore, Netter, Guyton), keep the lecture answer and append to 'why' (or 'a'): " [CHECK: textbook says ...]". Only for clear conflicts you are sure of.
+4. Wording of superlatives (narrowest, longest, only, always) must be exactly accurate; rewrite if ambiguous.
+5. short[].doctor_quote must be copied verbatim from the transcript or be empty. Plain text only."""
+
+def review(kind_prompt, label, data, transcript):
+    if os.environ.get("REVIEW", "1") != "1": return data
+    try:
+        out = gemini_json(kind_prompt, label + " JSON:\n" + json.dumps(data, ensure_ascii=False) + "\n\nTRANSCRIPT:\n" + transcript, max_out=40000)
+        ok = (label.startswith("NOTES") and out.get("sections")) or (label.startswith("QUESTIONS") and out.get("mcq"))
+        return out if ok else data
+    except Exception as e: print("review skipped", str(e)[:100], file=sys.stderr); return data
 
 E = lambda s: html.escape(str(s), quote=True)   # the ONLY escaping step, applied once on raw text
 
@@ -493,6 +536,7 @@ def wiki_images(query):
 
 USED = set()
 def get_figure(state, query):
+    if re.search(r"penis|penile|glans|foreskin|scrot|testi|genital|phallus|erect|sperm|semen|vas deferens|spongios|cavernos", query, re.I): return None
     def go():
         c = []
         try: c += wiki_images(query)
@@ -516,8 +560,7 @@ def get_figure(state, query):
         # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
         c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
         c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        if not re.search(r"penil|penis|spongios|navicular|glans|foreskin|corpus", query, re.I):   # no penis diagrams unless the topic itself is penile
-            c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi", x["title"] + " " + x["caption"], re.I)]
+        c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen", x["title"] + " " + x["caption"], re.I)]   # standing rule: never any penis/genital figure
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
@@ -528,7 +571,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig12" + query, go)
+    try: return cached(state, "fig13" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
@@ -593,13 +636,13 @@ def main():
     stage(3, "organise")
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
-        jobs = [lambda: cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text, GROQ_TEXT[0])),
-                lambda: cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text, GROQ_TEXT[1])),
+        jobs = [lambda: cached(state, "notes3"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
+                lambda: cached(state, "q3"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text)),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes3"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q3"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text)), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")

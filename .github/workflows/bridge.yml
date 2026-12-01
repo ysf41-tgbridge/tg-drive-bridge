@@ -68,6 +68,16 @@ jobs:
         run: |
           mkdir -p tstate
           for i in 1 2 3; do python bridge.py && exit 0; echo "attempt $i failed"; sleep 20; done; exit 1
+      - name: lab artifacts
+        if: always() && steps.chk.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-out
+          path: |
+            tout/lab/*.pdf
+            tout/lab/*.txt
+            tout/lab/*.json
+          if-no-files-found: ignore
       - name: save transcription cache
         if: always() && steps.chk.outputs.skip != '1'
         uses: actions/cache/save@v4

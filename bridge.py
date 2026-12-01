@@ -262,6 +262,12 @@ async def main():
             t0 = time.time()
             path = await client.download_media(msg, file=os.path.join("dl", f"{it['msg_id']}_{name}"))
             log(f"downloaded in {time.time()-t0:.0f}s, {os.path.getsize(path)} bytes")
+            if it.get("action") == "lab":      # test run: no Telegram messages, no Drive upload; PDFs stay in tout/ for the workflow artifact
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                src = os.path.join(out, name); os.replace(path, src)
+                env = dict(os.environ); env["TSTATE"] = "tstate"
+                rc = subprocess.run([sys.executable, "lecture.py", src, out, "--mode", it.get("mode") or "all", "--title", os.path.splitext(name)[0]], env=env).returncode
+                log("lab result", rc); fails += (rc not in (0, 75)); continue
             go, cap = wants_transcribe(msg, name)
             if it["kind"] == "resume": go, cap = True, "mode:" + it.get("mode", "all")
             if it.get("action") == "transcribe": go = True      # button pressed in the chat
