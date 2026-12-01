@@ -161,10 +161,10 @@ def merge_json(parts):
     if isinstance(out.get("short"), list): out["short"] = even(out["short"], 12)
     return out
 
-def repair_blocks(text, prompt, ratio=(0.8, 1.25)):
+def repair_blocks(text, prompt, ratio=(0.8, 1.25), words=500):
     """text-only repair on Groq in <=700-word blocks; a block whose length drifts is kept as is"""
     out = []
-    for b in split_lines(text):
+    for b in split_lines(text, words):
         try:
             r = groq_chat(prompt + "\n\nTRANSCRIPT:\n" + b, max_out=3000)
             out.append(r if ratio[0] < len(r) / max(len(b), 1) < ratio[1] else b)
@@ -310,7 +310,11 @@ def llm_json(prompt, transcript):
             note = "\n(This is part %d of %d of the transcript; produce JSON for this part only, same schema.)" if len(blocks) > 1 else ""
             parts = []
             for n, b in enumerate(blocks):
-                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500)))
+                ctx = ""
+                if parts:   # rolling context: where this block sits, so headings continue instead of restarting
+                    hs = [x.get("heading", "") for p in parts for x in (p.get("sections") or []) if isinstance(x, dict)]
+                    if hs: ctx = "\nSections already written for earlier parts (continue the lecture, do not repeat them): " + "; ".join(hs[-12:])
+                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + ctx + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500)))
             return merge_json(parts)
         except Exception as e: print("groq json failed, falling back:", str(e)[:120], file=sys.stderr)
         if not GEMINI_TEXT_FALLBACK: raise RuntimeError("text generation failed on Groq")
@@ -502,8 +506,8 @@ def main():
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
