@@ -277,10 +277,15 @@ def reconcile(state, text, seams):
 def build_transcript(src, out, state):
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
     prev_text = ""
-    for i, (s, e) in enumerate(chunks):
-        p = state / f"c{i:03d}.ogg"
+    from concurrent.futures import ThreadPoolExecutor
+    def _prep(i):
+        s, e = chunks[i]; p = state / f"c{i:03d}.ogg"
         if not p.exists() or p.stat().st_size < 1000:
             tp = str(p) + ".part.ogg"; cut_audio(src, s, e, tp); os.replace(tp, p)
+    with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(_prep, range(len(chunks))))   # all cuts up front, in parallel
+    print(f"STAGE 2 transcribe 0/{len(chunks)}", flush=True)                                  # audio prep is over: move the bar now
+    for i, (s, e) in enumerate(chunks):
+        p = state / f"c{i:03d}.ogg"
         tail = " ".join(prev_text.split()[-TAIL_WORDS:]) if prev_text else ""
         r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", tail)
         engines.add(r["engine"])
