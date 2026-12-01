@@ -6,8 +6,8 @@ Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.stat
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
-CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
-STRONG = 4   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
+STRONG = 5   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
 
 def pt_today():
@@ -25,7 +25,7 @@ def mark_exhausted(state, m):
     except Exception: d = {}
     d[m] = pt_today(); f.write_text(json.dumps(d))
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-CHUNK_S, MAX_S = 420, 480          # target / hard max chunk seconds (fewer seams)
+CHUNK_S, MAX_S = 720, 780          # target / hard max chunk seconds (fewer seams)
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
 BUILTIN_VOCAB = ["pre-prostatic", "prostatic", "membranous", "bulbourethral", "corpus spongiosum",
                  "corpus cavernosum", "navicular fossa", "perineal membrane", "internal pudendal",
@@ -59,7 +59,7 @@ def sh_err(*a):
 
 def cut_audio(src, s, e, dst):
     sh("ffmpeg","-v","error","-y","-ss",f"{s:.2f}","-t",f"{e-s:.2f}","-i",src,"-ac","1","-ar","16000",
-       "-af","highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11","-c:a","flac",dst)
+       "-af","highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11","-c:a","libopus","-b:a","32k",dst)
 
 PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The speaker uses Egyptian Arabic mixed with English medical terms. "
  "Write Arabic speech in Arabic script. Write every English word and medical term in English (Latin) letters, in place, exactly as spoken; "
@@ -118,7 +118,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                   "Continue verbatim from the exact next spoken word; do NOT repeat or re-transcribe those words.")
     vocab = load_vocab()
     if vocab: ptext += "\nGlossary (keep this exact spelling when these terms are said):\n" + "\n".join(vocab)
-    parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/flac","data":data}}]
+    parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
     cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     ex = exhausted(state)
@@ -186,9 +186,9 @@ def build_transcript(src, out, state):
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
     prev_text = ""
     for i, (s, e) in enumerate(chunks):
-        p = state / f"c{i:03d}.flac"
+        p = state / f"c{i:03d}.ogg"
         if not p.exists() or p.stat().st_size < 1000:
-            tp = str(p) + ".part.flac"; cut_audio(src, s, e, tp); os.replace(tp, p)
+            tp = str(p) + ".part.ogg"; cut_audio(src, s, e, tp); os.replace(tp, p)
         tail = " ".join(prev_text.split()[-TAIL_WORDS:]) if prev_text else ""
         r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", tail)
         engines.add(r["engine"])
@@ -208,8 +208,8 @@ Schema: {"title":str,"sections":[{"heading":str,"topics":[{"heading":str,"bullet
 "callouts":[{"type":"MCQ POINT"|"IMPORTANT","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
 Rules: figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
 Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS the doctor stressed or hinted at, in English, as JSON only:
-{"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str}],"hints":[{"time":"MM:SS","text":str}]}
-Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
+{"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"time":"MM:SS","text":str}]}
+For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
 def llm_json(prompt, transcript):
     for m in [CHAIN[0], CHAIN[1], "gemini-3.5-flash-lite"]:
@@ -257,11 +257,17 @@ def render_notes(d, meta, state=None):
     if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
     return page(d["title"], h)
 
+def short_html(x):
+    q = f"<div class=q><b>{E(x['q'])}</b><br>{E(x['a'])}"
+    if x.get("doctor_quote"):
+        q += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin-top:4px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
+    return q + "</div>"
+
 def render_questions(d, meta):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
     for i, q in enumerate(d["mcq"], 1):
         h += f"<div class=q><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
-    h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(f"<div class=q><b>{E(x['q'])}</b><br>{E(x['a'])}</div>" for x in d["short"])
+    h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x) for x in d["short"])
     h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x['time'])}</span> {E(x['text'])}</li>" for x in d.get("hints", [])) + "</ul>"
     return page(d["title"], h)
 
