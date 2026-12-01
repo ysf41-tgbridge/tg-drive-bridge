@@ -63,7 +63,7 @@ def sh_err(*a):
 
 def cut_audio(src, s, e, dst):
     sh("ffmpeg","-v","error","-y","-ss",f"{s:.2f}","-t",f"{e-s:.2f}","-i",src,"-ac","1","-ar","16000",
-       "-af","highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11","-c:a","libopus","-b:a","32k",dst)
+       "-af","highpass=f=70,dynaudnorm=f=250:g=15","-c:a","libopus","-b:a","32k",dst)
 
 PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The speaker uses Egyptian Arabic mixed with English medical terms. "
  "Write Arabic speech in Arabic script. Write every English word and medical term in English (Latin) letters, in place, exactly as spoken; "
