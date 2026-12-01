@@ -354,7 +354,41 @@ p.seg{margin:6px 0 12px;break-inside:avoid}.en{direction:ltr;unicode-bidi:isolat
 def page(title, body, rtl=False):
     return f"<!doctype html><html lang=\"{'ar' if rtl else 'en'}\"><meta charset=\"utf-8\"><title>{E(title)}</title><style>{CSS}</style><body>{body}</body></html>"
 
+def _norm(x): return set(re.findall(r"[a-z0-9]{3,}", (x if isinstance(x, str) else x.get("text", "")).lower()))
+def _sim(a, b):
+    a, b = _norm(a), _norm(b)
+    return len(a & b) / max(1, min(len(a), len(b))) if a and b else 0
+def dedupe_notes(d):
+    """merge repeated topics/bullets/callouts coming from separate chunks into one coherent note"""
+    topics = []   # (section_idx, topic)
+    out = []
+    for s in d.get("sections", []):
+        ns = dict(s, topics=[])
+        for t in s.get("topics", []):
+            m = next((u for u in topics if _sim(u["heading"], t["heading"]) >= 0.8 and len(_norm(u["heading"])) > 0), None)
+            if m:
+                for b in t.get("bullets", []):
+                    if not any(_sim(b, x) >= 0.75 for x in m["bullets"]): m["bullets"].append(b)
+                for c in t.get("callouts", []):
+                    if not any(_sim(c["text"], x["text"]) >= 0.75 for x in m.setdefault("callouts", [])): m["callouts"].append(c)
+                if not m.get("table") and t.get("table"): m["table"] = t["table"]
+                if not m.get("figure_query") and t.get("figure_query"): m["figure_query"] = t["figure_query"]
+                continue
+            orig = t.get("bullets", [])
+            t = dict(t, bullets=[], callouts=list(t.get("callouts", [])))
+            for b in orig:
+                if not any(_sim(b, x) >= 0.75 for x in t["bullets"]): t["bullets"].append(b)
+            topics.append(t); ns["topics"].append(t)
+        if ns["topics"]: out.append(ns)
+    # a callout or bullet repeated across different topics stays only at its first place
+    seen = []
+    for sec in out:
+        for t in sec["topics"]:
+            t["callouts"] = [c for c in t.get("callouts", []) if not any(_sim(c["text"], x) >= 0.85 for x in seen) and not seen.append(c["text"])]
+    return dict(d, sections=out)
+
 def render_notes(d, meta, state=None):
+    d = dedupe_notes(d)
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     for i, s in enumerate(d["sections"], 1):
         h += f"<div class=sec><b>{i:02d}</b>{E(s['heading'])}</div>"
@@ -409,6 +443,12 @@ def http(req, tries=5):
             if e.code in (429, 503) and i < tries - 1: time.sleep(10 * (i + 1)); continue
             raise
 
+def trim(c, n=220):
+    c = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", c))).strip()
+    if len(c) <= n: return c
+    k = c[:n].rfind(". ")
+    return c[:k+1] if k > 80 else c[:n].rsplit(" ", 1)[0] + "..."
+
 def commons(query, n=10):
     u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":query+" filetype:bitmap","gsrlimit":n,
         "prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
@@ -421,7 +461,7 @@ def commons(query, n=10):
         if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
         out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
-                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": cap[:140]})
+                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
     return out
 
 
@@ -438,7 +478,7 @@ def wiki_images(query):
             if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
             cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
             out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": hit["title"],
-                        "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": cap[:140]})
+                        "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
     return out
 
 USED = set()
@@ -453,12 +493,14 @@ def get_figure(state, query):
         GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
         words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
         if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
-        BAD = re.compile(r"cell carcinoma|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast", re.I)
+        BAD = re.compile(r"cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast", re.I)
         GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
         def score(x):
             t = x["title"] + " " + x["caption"]
             return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
         c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
+        if not re.search(r"penil|penis|spongios|navicular|glans|foreskin|corpus", query, re.I):   # no penis diagrams unless the topic itself is penile
+            c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi", x["title"] + " " + x["caption"], re.I)]
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
@@ -469,7 +511,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig8" + query, go)
+    try: return cached(state, "fig9" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
@@ -502,7 +544,7 @@ def render_pictures(d, state):
     for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
-        n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
+        n += 1; h += f"<div class=sec><b>{n:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
     return page(d["title"], h), n
 
 def to_pdf(html_s, out):
