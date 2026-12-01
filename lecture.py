@@ -111,7 +111,12 @@ def groq(path):
         capture_output=True, text=True).stdout
     j = json.loads(r); return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
 
-GROQ_REPAIR = """Below is a Whisper transcript of an Egyptian-Arabic medical lecture with English medical terms. Repair ONLY clear errors and return the FULL text: English medical terms that were transliterated into Arabic letters or garbled must be restored to the correct English spelling in place (e.g. البروستات stays Arabic only if the lecturer said it in Arabic); fix broken Arabic words; keep Quran/hadith with diacritics; keep every [MM:SS] stamp, fillers and order. Do not summarise, translate or add anything. Return ONLY the corrected transcript."""
+GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lectures with inline English medical terms. Repair the raw ASR transcript below.
+1. Restore English terms: Arabic-transliterated English medical terms go back to exact English spelling in place.
+2. Fix clipped or misheard terms using the glossary and the medical context.
+3. Keep Egyptian Arabic as spoken: do NOT convert to Modern Standard Arabic, do NOT translate English terms to Arabic. Keep Quran/hadith with diacritics.
+4. Keep everything: no summary, no omitted repetitions, keep every [MM:SS] stamp and the order.
+5. Output ONLY the repaired transcript."""
 STRICT_PRIMARY = os.environ.get("STRICT_PRIMARY", "1") == "1"  # pause for quota resume instead of falling back to weaker engines
 
 def transcribe_chunk(state, path, tag, prev_tail=""):
@@ -138,7 +143,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
         def g():
             raw = groq(path)
-            fix = GROQ_REPAIR + "\n\nTRANSCRIPT:\n" + raw
+            fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab()) + "\n\nPREVIOUS CHUNK TAIL (context only, do not repeat):\n" + prev_tail + "\n\nRAW TRANSCRIPT:\n" + raw
             for m in TEXT_CHAIN:
                 try:
                     out = call(m, [{"text": fix}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
