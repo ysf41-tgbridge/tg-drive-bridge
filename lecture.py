@@ -109,6 +109,68 @@ def cached(state, key, fn):
     if f.exists(): return json.loads(f.read_text())["v"]
     v = fn(); f.write_text(json.dumps({"v": v}, ensure_ascii=False)); return v
 
+
+GROQ_TEXT = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]   # free Groq text models: 8K TPM, 200K tokens/day each; the Gemini API is kept for audio only
+GEMINI_TEXT_FALLBACK = os.environ.get("GEMINI_TEXT_FALLBACK", "1") == "1"      # only if every Groq text model fails
+class TooBig(Exception): pass
+
+def groq_chat(prompt, as_json=False, max_out=2500):
+    k = os.environ.get("GROQ_API_KEY")
+    if not k: raise RuntimeError("no groq key")
+    last = None
+    for m in GROQ_TEXT:
+        body = {"model": m, "messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": max_out}
+        if as_json: body["response_format"] = {"type": "json_object"}
+        if "gpt-oss" in m: body["reasoning_effort"] = "low"
+        for i in range(4):
+            req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0"})
+            try:
+                j = json.loads(urllib.request.urlopen(req, timeout=180).read())
+                t = j["choices"][0]["message"]["content"] or ""
+                t = re.sub(r"<think>.*?</think>", "", t, flags=re.S).strip()
+                if t: return t
+                last = "empty"; break
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:120]}"
+                if e.code == 429 and "per day" in msg.lower(): break      # this model's daily budget is gone: next model
+                if e.code in (429, 503): time.sleep(20 + 15 * i); continue
+                if e.code == 413: raise TooBig(msg)
+                break
+            except Exception as e: last = f"{m} {e}"; time.sleep(5)
+    raise RuntimeError("groq text failed: " + str(last))
+
+def split_lines(text, words=700):
+    blocks, cur, n = [], [], 0
+    for ln in text.split("\n"):
+        w = len(ln.split())
+        if n + w > words and cur: blocks.append("\n".join(cur)); cur, n = [], 0
+        cur.append(ln); n += w
+    if cur: blocks.append("\n".join(cur))
+    return blocks
+
+def merge_json(parts):
+    out = {}
+    for p in parts:
+        if isinstance(p, list): p = p[0] if p else {}
+        for k, v in p.items():
+            if k not in out: out[k] = v
+            elif isinstance(v, list) and isinstance(out[k], list): out[k] = out[k] + v
+    def even(x, n): return x if len(x) <= n else [x[int(i * len(x) / n)] for i in range(n)]
+    if isinstance(out.get("mcq"), list): out["mcq"] = even(out["mcq"], 25)
+    if isinstance(out.get("short"), list): out["short"] = even(out["short"], 12)
+    return out
+
+def repair_blocks(text, prompt, ratio=(0.8, 1.25)):
+    """text-only repair on Groq in <=700-word blocks; a block whose length drifts is kept as is"""
+    out = []
+    for b in split_lines(text):
+        try:
+            r = groq_chat(prompt + "\n\nTRANSCRIPT:\n" + b, max_out=3000)
+            out.append(r if ratio[0] < len(r) / max(len(b), 1) < ratio[1] else b)
+        except Exception as e: print("groq repair block failed", str(e)[:100], file=sys.stderr); out.append(b)
+    return "\n".join(out)
+
 def groq(path):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
@@ -149,13 +211,15 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
         def g():
             raw = groq(path)
-            fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab()) + "\n\nPREVIOUS CHUNK TAIL (context only, do not repeat):\n" + prev_tail + "\n\nRAW TRANSCRIPT:\n" + raw
-            for m in TEXT_CHAIN:
-                try:
-                    out = call(m, [{"text": fix}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
-                    if 0.8 < len(out) / max(len(raw), 1) < 1.25: return out
-                except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
-            return raw
+            fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab()) + "\n\nPREVIOUS CHUNK TAIL (context only, do not repeat):\n" + prev_tail
+            out = repair_blocks(raw, fix)
+            if out == raw and GEMINI_TEXT_FALLBACK:
+                for m in TEXT_CHAIN:
+                    try:
+                        o = call(m, [{"text": fix + "\n\nTRANSCRIPT:\n" + raw}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
+                        if 0.8 < len(o) / max(len(raw), 1) < 1.25: return o
+                    except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
+            return out
         return cached(state, tag + "groqrep", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})
     if paused:
         raise QuotaPause("strong engines hit their daily free quota; pausing for cron resume")
@@ -195,17 +259,19 @@ Keep every [MM:SS] stamp where it is, keep all spoken fillers and self-questions
 def reconcile(state, text, seams):
     if not seams: return text
     def go():
-        p = RECON_PROMPT.replace("{seams}", ", ".join(seams)) + "\n\nTRANSCRIPT:\n" + text
-        for m in TEXT_CHAIN:
-            try:
-                return call(m, [{"text": p}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
-            except QuotaPause: continue
-            except Exception as e: print("recon failed", m, str(e)[:100], file=sys.stderr)
-        return text
-    try:
-        out = cached(state, "recon" + hashlib.md5(text.encode()).hexdigest(), go)
-    except QuotaPause:
-        print("recon skipped: daily quota", file=sys.stderr); return text
+        lines = text.split("\n"); p0 = RECON_PROMPT.replace("{seams}", ", ".join(seams))
+        idx = [i for i, ln in enumerate(lines) if any(ln.startswith(sm) for sm in seams)] or []
+        for i in idx:   # repair only a window around each seam: small enough for Groq's 8K TPM
+            a, b = max(0, i - 25), min(len(lines), i + 25)
+            win = "\n".join(lines[a:b])
+            try: r = groq_chat(p0 + "\n\nTRANSCRIPT:\n" + win, max_out=3000)
+            except Exception as e: print("recon window failed", str(e)[:100], file=sys.stderr); continue
+            rl = r.split("\n")
+            if 0.85 < len(r) / max(len(win), 1) < 1.15 and len(rl) == b - a and rl[0].lstrip().startswith("["):
+                lines[a:b] = rl
+        return "\n".join(lines)
+    try: out = cached(state, "reconw" + hashlib.md5(text.encode()).hexdigest(), go)
+    except Exception as e: print("recon skipped", str(e)[:100], file=sys.stderr); return text
     return out if 0.85 < len(out) / max(len(text), 1) < 1.15 else text
 
 def build_transcript(src, out, state):
@@ -238,6 +304,16 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
 def llm_json(prompt, transcript):
+    if os.environ.get("GROQ_API_KEY"):
+        try:
+            blocks = split_lines(transcript, 900) if len(transcript.split()) > 1000 else [transcript]
+            note = "\n(This is part %d of %d of the transcript; produce JSON for this part only, same schema.)" if len(blocks) > 1 else ""
+            parts = []
+            for n, b in enumerate(blocks):
+                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500)))
+            return merge_json(parts)
+        except Exception as e: print("groq json failed, falling back:", str(e)[:120], file=sys.stderr)
+        if not GEMINI_TEXT_FALLBACK: raise RuntimeError("text generation failed on Groq")
     for m in [CHAIN[0], CHAIN[1], "gemini-3.5-flash-lite"]:
         try:
             t = call(m, [{"text": prompt + "\n\nTRANSCRIPT:\n" + transcript}], {"responseMimeType":"application/json"})
