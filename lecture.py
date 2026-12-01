@@ -450,8 +450,10 @@ def get_figure(state, query):
         try: c += commons(query, 15)
         except Exception as e: print("commons failed", str(e)[:80], file=sys.stderr)
         if not c: return None
-        words = set(re.findall(r"[a-z]{4,}", query.lower()))
-        BAD = re.compile(r"cell carcinoma|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph", re.I)
+        GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
+        words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
+        if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
+        BAD = re.compile(r"cell carcinoma|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast", re.I)
         GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
         def score(x):
             t = x["title"] + " " + x["caption"]
@@ -465,7 +467,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig6" + query, go)
+    try: return cached(state, "fig7" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f):
@@ -487,6 +489,12 @@ def render_pictures(d, state):
     def _g(t):
         try: return get_figure(state, t["query"])
         except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
+    tops, qs = [], set()
+    for t in d["topics"]:   # one figure per distinct query, at most 12 topics (blocks each list their own)
+        k = re.sub(r"\W+", " ", t["query"].lower()).strip()
+        if k in qs: continue
+        qs.add(k); tops.append(t)
+    d = dict(d, topics=tops[:12])
     with ThreadPoolExecutor(3) as ex: figs = list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
     for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
