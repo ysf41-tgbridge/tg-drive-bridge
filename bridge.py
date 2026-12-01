@@ -267,7 +267,11 @@ async def main():
                 src = os.path.join(out, name); os.replace(path, src)
                 env = dict(os.environ); env["TSTATE"] = "tstate"
                 rc = subprocess.run([sys.executable, "lecture.py", src, out, "--mode", it.get("mode") or "all", "--title", os.path.splitext(name)[0]], env=env).returncode
-                log("lab result", rc); fails += (rc not in (0, 75)); continue
+                log("lab result", rc); fails += (rc not in (0, 75))
+                for f in sorted(glob.glob(os.path.join(out, "*.pdf")) + glob.glob(os.path.join(out, "*.transcript.txt"))):   # to Drive only (account 41), for review in the Gemini app; nothing goes to Telegram
+                    try: upload(f, "LAB_" + os.path.basename(f), "application/pdf" if f.endswith(".pdf") else "text/plain")
+                    except Exception as e: log("lab upload failed", e)
+                continue
             go, cap = wants_transcribe(msg, name)
             if it["kind"] == "resume": go, cap = True, "mode:" + it.get("mode", "all")
             if it.get("action") == "transcribe": go = True      # button pressed in the chat
