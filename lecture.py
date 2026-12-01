@@ -111,6 +111,7 @@ def groq(path):
         capture_output=True, text=True).stdout
     j = json.loads(r); return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
 
+GROQ_REPAIR = """Below is a Whisper transcript of an Egyptian-Arabic medical lecture with English medical terms. Repair ONLY clear errors and return the FULL text: English medical terms that were transliterated into Arabic letters or garbled must be restored to the correct English spelling in place (e.g. البروستات stays Arabic only if the lecturer said it in Arabic); fix broken Arabic words; keep Quran/hadith with diacritics; keep every [MM:SS] stamp, fillers and order. Do not summarise, translate or add anything. Return ONLY the corrected transcript."""
 STRICT_PRIMARY = os.environ.get("STRICT_PRIMARY", "1") == "1"  # pause for quota resume instead of falling back to weaker engines
 
 def transcribe_chunk(state, path, tag, prev_tail=""):
@@ -134,9 +135,20 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
         except QuotaPause:
             paused = True; mark_exhausted(state, m); continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
+    if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
+        def g():
+            raw = groq(path)
+            fix = GROQ_REPAIR + "\n\nTRANSCRIPT:\n" + raw
+            for m in TEXT_CHAIN:
+                try:
+                    out = call(m, [{"text": fix}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
+                    if 0.8 < len(out) / max(len(raw), 1) < 1.25: return out
+                except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
+            return raw
+        return cached(state, tag + "groqrep", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})
     if paused:
         raise QuotaPause("strong engines hit their daily free quota; pausing for cron resume")
-    return cached(state, tag + "groq", lambda: {"engine": "groq-whisper (last resort)", "text": groq(path)})
+    raise RuntimeError("no engine available")
 
 def clean(t):
     t = html.unescape(html.unescape(t))
