@@ -18,43 +18,21 @@ def log(*a):
     print(*a, flush=True)
 
 
-def gtoken():
-    # Apps Script web app (owned by the Drive account) hands out a short-lived Drive access token.
-    r = requests.get(G_ENDPOINT_URL, params={"k": G_ENDPOINT_KEY}, timeout=60)
+def start_session(name, size, mime):
+    """Ask the Apps Script web app (owned by the Drive account) to open a Drive resumable upload.
+    It returns only the one-file upload URI; no Drive token ever leaves Google."""
+    r = requests.post(G_ENDPOINT_URL, json={"k": G_ENDPOINT_KEY, "action": "init", "name": name,
+                                            "size": size, "mime": mime}, timeout=90)
     r.raise_for_status()
-    t = r.text.strip()
-    if t == "denied" or len(t) < 20:
-        raise RuntimeError("token endpoint refused")
-    return t
+    loc = r.json().get("location")
+    if not loc or not loc.startswith("https://"):
+        raise RuntimeError("upload session refused")
+    return loc
 
 
-def hdr():
-    return {"Authorization": "Bearer " + gtoken()}
-
-
-def find_or_create_folder():
-    q = f"name = '{FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-    r = requests.get("https://www.googleapis.com/drive/v3/files", headers=hdr(),
-                     params={"q": q, "fields": "files(id,name)"}, timeout=60)
-    r.raise_for_status()
-    files = r.json().get("files", [])
-    if files:
-        return files[0]["id"]
-    r = requests.post("https://www.googleapis.com/drive/v3/files", headers=hdr(),
-                      json={"name": FOLDER_NAME, "mimeType": "application/vnd.google-apps.folder"}, timeout=60)
-    r.raise_for_status()
-    return r.json()["id"]
-
-
-def upload(path, name, folder_id, mime="application/octet-stream"):
+def upload(path, name, mime="application/octet-stream"):
     size = os.path.getsize(path)
-    r = requests.post(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",
-        headers={**hdr(), "X-Upload-Content-Type": mime, "X-Upload-Content-Length": str(size),
-                 "Content-Type": "application/json; charset=UTF-8"},
-        json={"name": name, "parents": [folder_id]}, timeout=60)
-    r.raise_for_status()
-    url = r.headers["Location"]
+    url = start_session(name, size, mime)
     chunk = 64 * 1024 * 1024
     with open(path, "rb") as f:
         pos = 0
@@ -125,7 +103,6 @@ async def main():
         if last is not None:
             ack(last)
         return 0
-    folder = find_or_create_folder()
     client = TelegramClient("bridge_session", API_ID, API_HASH)
     await client.start(bot_token=BOT_TOKEN)
     fails = 0
@@ -150,7 +127,7 @@ async def main():
             t0 = time.time()
             path = await client.download_media(msg, file=os.path.join("dl", f"{it['msg_id']}_{name}"))
             log(f"downloaded in {time.time()-t0:.0f}s, {os.path.getsize(path)} bytes")
-            res = upload(path, name, folder, msg.file.mime_type if msg.file and msg.file.mime_type else "application/octet-stream")
+            res = upload(path, name, msg.file.mime_type if msg.file and msg.file.mime_type else "application/octet-stream")
             log("uploaded to Drive, size", res.get("size"))
             os.remove(path)
         except Exception as e:
