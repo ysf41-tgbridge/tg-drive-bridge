@@ -40,6 +40,7 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
  "never transliterate English into Arabic letters, never translate, never summarise, never skip speech. "
  "Start with [MM:SS] and put a new [MM:SS] stamp about every 30 seconds (time within this excerpt). "
  "Quran verses and hadith get full Arabic diacritics (tashkeel) and the exact canonical wording; nothing else gets diacritics. "
+ "Write English medical terms in lowercase (capitalise only proper nouns, eponyms, abbreviations and the first word of a sentence). Write all numbers with Western digits (0-9). Keep units as spoken. "
  "Plain text only, no markdown, no HTML entities.")
 
 def call(model, parts, cfg=None, tries=5):
@@ -79,14 +80,16 @@ def groq(path):
 def transcribe_chunk(state, path, tag):
     data = base64.b64encode(open(path,"rb").read()).decode()
     parts = [{"text": PROMPT + (("\nGlossary (keep spelling):\n"+VOCAB) if VOCAB else "")}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
-    paused = False
     for m in CHAIN:
         try:
             return cached(state, tag + m + PROMPT, lambda: {"engine": m, "text": call(m, parts)})
-        except QuotaPause: paused = True; continue
+        except QuotaPause: continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
-    if paused and not os.environ.get("GROQ_API_KEY"): raise QuotaPause("all Gemini engines hit their daily free quota")
     return cached(state, tag + "groq", lambda: {"engine": "groq-whisper (last resort)", "text": groq(path)})
+
+def clean(t):
+    t = html.unescape(html.unescape(t))
+    return t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
 def shift(text, off):
     def f(m):
@@ -98,17 +101,18 @@ def build_transcript(src, out, state):
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
     for i, (s, e) in enumerate(chunks):
         p = state / f"c{i:03d}.ogg"
-        if not p.exists(): cut_opus(src, s, e, str(p))
+        if not p.exists() or p.stat().st_size < 1000:
+            tp = str(p) + ".part.ogg"; cut_opus(src, s, e, tp); os.replace(tp, p)
         r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}")
-        engines.add(r["engine"]); parts.append(shift(r["text"].strip(), s))
+        engines.add(r["engine"]); parts.append(shift(clean(r["text"]).strip(), s))
         print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True)
     return "\n\n".join(parts), total, sorted(engines)
 
 # ---------- notes / questions ----------
 NOTES_PROMPT = """You are a medical-school study-notes writer. From the lecture transcript below produce STUDY NOTES IN ENGLISH (medical terms stay English) as JSON only.
 Schema: {"title":str,"sections":[{"heading":str,"topics":[{"heading":str,"bullets":[str|{"text":str,"children":[str]}],
-"callouts":[{"type":"MCQ POINT"|"IMPORTANT","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null}]}],"summary":[str]}
-Rules: follow the lecturer's order; only facts said in the lecture (no invention); every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
+"callouts":[{"type":"MCQ POINT"|"IMPORTANT","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
+Rules: figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
 Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS the doctor stressed or hinted at, in English, as JSON only:
 {"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str}],"hints":[{"time":"MM:SS","text":str}]}
 Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
@@ -135,12 +139,12 @@ table{border-collapse:collapse;width:100%;margin:8px 0;break-inside:avoid}th{bac
 .ar{direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Noto Sans Arabic','Noto Sans',serif;font-size:12.5pt;line-height:2}
 .ts{direction:ltr;display:inline-block;background:#0f766e;color:#fff;border-radius:10px;padding:0 8px;font-size:8.5pt;margin:0 0 3px;font-family:'DejaVu Sans',sans-serif}
 p.seg{margin:6px 0 12px;break-inside:avoid}.en{direction:ltr;unicode-bidi:isolate;font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:10.5pt}
-.meta{color:#555;font-size:9pt;margin-bottom:10px}.q{margin:8px 0;break-inside:avoid}.ans{color:#0f766e;font-weight:700}"""
+.fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm;border:1px solid #cde}.cap{font-size:9.5pt;color:#333}.credit{font-size:7pt;color:#777}.meta{color:#555;font-size:9pt;margin-bottom:10px}.q{margin:8px 0;break-inside:avoid}.ans{color:#0f766e;font-weight:700}"""
 
 def page(title, body, rtl=False):
     return f"<!doctype html><html lang=\"{'ar' if rtl else 'en'}\"><meta charset=\"utf-8\"><title>{E(title)}</title><style>{CSS}</style><body>{body}</body></html>"
 
-def render_notes(d, meta):
+def render_notes(d, meta, state=None):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     for i, s in enumerate(d["sections"], 1):
         h += f"<div class=sec><b>{i:02d}</b>{E(s['heading'])}</div>"
@@ -153,6 +157,7 @@ def render_notes(d, meta):
             for c in t.get("callouts", []):
                 cls = "mcq" if c["type"].startswith("MCQ") else "imp"
                 h += f"<div class='box {cls}'><h6>{E(c['type'])}</h6>{E(c['text'])}</div>"
+            if state is not None and t.get("figure_query"): h += fig_html(get_figure(state, t["figure_query"]))
             tb = t.get("table")
             if tb: h += f"<table><caption>{E(tb['caption'])}</caption><tr>" + "".join(f"<th>{E(c)}</th>" for c in tb["columns"]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c)}</td>" for c in r) + "</tr>" for r in tb["rows"]) + "</table>"
     if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
@@ -175,21 +180,90 @@ def render_verbatim(text, title, meta):
         h += f"<div class=ts>{E(m.group(1))}</div><p class='seg ar'>{body}</p>"
     return page(title, h, rtl=True)
 
+
+# ---------- figures (free-licensed images only: Wikimedia Commons) ----------
+import urllib.request, urllib.parse, base64
+UA = {"User-Agent": "LectureBridge/1.0 (private study tool)"}
+OKLIC = re.compile(r"^(cc[ -]by|cc0|public domain|pd|attribution)", re.I)
+def http(req, tries=5):
+    for i in range(tries):
+        time.sleep(1.5)
+        try: return urllib.request.urlopen(req, timeout=60).read()
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503) and i < tries - 1: time.sleep(10 * (i + 1)); continue
+            raise
+
+def commons(query, n=10):
+    u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":query+" filetype:bitmap","gsrlimit":n,
+        "prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
+    d = json.loads(http(urllib.request.Request(u, headers=UA)))
+    out = []
+    for p in sorted(d.get("query",{}).get("pages",{}).values(), key=lambda p: p.get("index",99)):
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
+        lic = md.get("LicenseShortName",{}).get("value","")
+        if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa)\.(png|jpe?g)$", p["title"], re.I): continue
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
+        cap = re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value","")) or p["title"][5:].rsplit(".",1)[0]
+        out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
+                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": cap[:140]})
+    return out
+
+USED = set()
+def get_figure(state, query):
+    def go():
+        c = [x for x in commons(query, 15)]
+        if not c: return None
+        words = set(re.findall(r"[a-z]{4,}", query.lower()))
+        BAD = re.compile(r"photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph", re.I)
+        GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
+        def score(x):
+            t = x["title"] + " " + x["caption"]
+            return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) - (10 if BAD.search(t) else 0)
+        c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
+        if not c: return None
+        c.sort(key=lambda x: -score(x))
+        c = [x for x in c if x["title"] not in USED] or c
+        m = c[0]
+        raw = http(urllib.request.Request(m["thumb"], headers=UA))
+        USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
+        return m
+    try: return cached(state, "fig3" + query, go)
+    except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
+
+def fig_html(f):
+    if not f: return ""
+    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(f['caption'])}</div>"
+            f"<div class=credit>{E(f['title'][5:])} | {E(f['author'])} | {E(f['license'])} | commons.wikimedia.org</div></div>")
+
+FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, lecture order) as JSON only:
+{"title":str,"topics":[{"heading":str,"query":str}]}  where query = short English Wikimedia-Commons style search phrase for a labelled anatomy/pathology/physiology diagram of that topic. Only topics really covered."""
+
+def render_pictures(d, state):
+    h = f"<div class=banner>{E(d['title'])}</div>"
+    n = 0
+    for i, t in enumerate(d["topics"], 1):
+        f = get_figure(state, t["query"])
+        if not f: continue
+        n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f)
+    return page(d["title"], h), n
+
 def to_pdf(html_s, out):
     p = pathlib.Path(out).with_suffix(".html"); p.write_text(html_s, encoding="utf-8")
     sh("google-chrome","--headless=new","--no-sandbox","--disable-gpu","--no-pdf-header-footer","--print-to-pdf="+str(out),"file://"+str(p.resolve()))
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); ap.add_argument("--title", default=""); a = ap.parse_args()
-    out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True)
+    ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); a = ap.parse_args()
+    out = pathlib.Path(a.outdir); state = out / ".state"; state.mkdir(parents=True, exist_ok=True)
     name = pathlib.Path(a.audio).stem
-    title = a.title or name
     text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     meta = f"Duration {int(total)//60} min | engines: {', '.join(engines)}"
-    if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(NOTES_PROMPT, text)), meta), out / f"{name}.notes.pdf")
+    if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, name, meta), out / f"{name}.verbatim.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(NOTES_PROMPT, text)), meta, state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("images", "all"):
+        ph, n = render_pictures(cached(state, "figs"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(FIG_PROMPT, text)), state)
+        if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     print("done", [str(p) for p in out.glob("*.pdf")])
 
 if __name__ == "__main__":
