@@ -452,12 +452,12 @@ def http(req, tries=5):
             if e.code in (429, 503) and i < tries - 1: time.sleep(10 * (i + 1)); continue
             raise
 
-def trim(c, n=220):
+def trim(c, n=300):
     c = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", c))).strip()
     c = re.sub(r"^(Title|Description)\s+", "", c)
     if len(c) <= n: return c
-    k = c[:n].rfind(". ")
-    return c[:k+1] if k > 80 else c[:n].rsplit(" ", 1)[0] + "..."
+    ks = [m.end() for m in re.finditer(r"(?<![0-9])\. ", c[:n])]
+    return c[:ks[-1]].strip() if ks and ks[-1] > 80 else c[:n].rsplit(" ", 1)[0] + "..."
 
 def commons(query, n=10):
     u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":query+" filetype:bitmap","gsrlimit":n,
@@ -528,7 +528,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig11" + query, go)
+    try: return cached(state, "fig12" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
