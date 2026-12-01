@@ -3,7 +3,7 @@
 Engines (all free tier): Gemini 3 Flash (primary), 3.5 Flash Lite, 3.5 Transcribe, Groq Whisper (last resort).
 Usage: lecture.py AUDIO OUTDIR [--mode verbatim|notes|questions|all]
 Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.state (resumable)."""
-import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib
+import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib, random
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
@@ -342,10 +342,10 @@ def build_transcript(src, out, state):
 NOTES_PROMPT = """You are a medical-school study-notes writer. From the lecture transcript below produce STUDY NOTES IN ENGLISH (medical terms stay English) as JSON only.
 Schema: {"title":str,"sections":[{"heading":str,"topics":[{"heading":str,"bullets":[str|{"text":str,"children":[str]}],
 "callouts":[{"type":"MCQ POINT"|"IMPORTANT"|"WRITTEN EXAM","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
-Rules: figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); give EACH major subject its own top-level section (e.g. male urethra, female urethra) with a clear heading; callout type may also be "WRITTEN EXAM" for anything the lecturer said is a written/exam question or stressed repeatedly (use these generously, they are the high-yield points); mark low-yield items the lecturer said are not important with the bullet prefix "(low-yield) "; keep the lecturer's own terms and names of the department textbook; the LAST section must be a "Quick comparison" section with one table comparing the subjects (length, parts, function, sphincters, blood supply, lymphatics, clinical) and a one-line step-by-step "pathway" bullet; neuro/vascular supply and lymphatics get ONE combined table; every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
+Rules: COMPLETENESS FIRST: every anatomical part, subdivision, opening, sphincter, muscle, nerve, artery, vein, lymph node group, length or number the lecturer names MUST appear in the notes, each in its correct section (if the lecturer describes 4 parts, all 4 get their own topic block, never drop one); strictly separate subjects (never put female-urethra facts under a male-urethra heading or vice versa); for EACH subject include explicit bullets for arterial supply, venous drainage, lymphatic drainage and nerve supply whenever the lecturer mentions them, naming which artery/nerve supplies which part; capture every exam caveat or trap the lecturer voices (e.g. 'in old MCQs another answer is accepted', 'do not confuse X with Y', alternative textbook naming) as a "WRITTEN EXAM" callout; figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); give EACH major subject its own top-level section (e.g. male urethra, female urethra) with a clear heading; callout type may also be "WRITTEN EXAM" for anything the lecturer said is a written/exam question or stressed repeatedly (use these generously, they are the high-yield points); mark low-yield items the lecturer said are not important with the bullet prefix "(low-yield) "; keep the lecturer's own terms and names of the department textbook; the LAST section must be a "Quick comparison" section with one table comparing the subjects (length, parts, function, sphincters, blood supply, lymphatics, clinical) and a one-line step-by-step "pathway" bullet; neuro/vascular supply and lymphatics get ONE combined table; every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown."""
 Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS the doctor stressed or hinted at, in English, as JSON only:
 {"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"time":"MM:SS","text":str}]}
-For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. RULES: (a) never two questions on the same fact; (b) every point the lecturer called written/exam/important gets at least one question; (c) never ask about something the lecturer did not state (no 'function of X' if he gave none); (d) the four choices must be mutually exclusive, exactly one correct, and the question wording exact on superlatives (say 'narrowest segment' or 'least dilatable' when that is what he meant); (e) the correct letter must be spread across A-D; (f) use the lecturer's terms and the department textbook's naming consistently. 15-25 MCQs, 8-12 short questions, and 'hints' (REQUIRED, at least 4 items, never empty: each time the lecturer said this is important / will come in the exam / written question, with its [MM:SS] time) = places where the lecturer said it is important / in the exam. Plain text only."""
+For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string. Only from the lecture. RULES: (a) never two questions on the same fact; (b) every point the lecturer called written/exam/important gets at least one question; (c) never ask about something the lecturer did not state (no 'function of X' if he gave none); (d) the four choices must be mutually exclusive, exactly one correct, and the question wording exact on superlatives (say 'narrowest segment' or 'least dilatable' when that is what he meant); (e) put the correct choice in any position (choices get shuffled later by code); (f) use the lecturer's terms and the department textbook's naming consistently; (g) at least 30% of the MCQs must be clinical/application vignettes (e.g. catheterization injury, infection, nerve lesion) built only from facts the lecturer said; (h) distractors must be plausible and from the SAME anatomical category as the answer (another part/artery/nerve of the same region - never an obviously unrelated or cross-gender option); (i) short questions must target comparisons, exam traps and 'why/how' reasoning (e.g. sphincter vs meatus, why catheterization needs traction), not rephrase the MCQs. 15-25 MCQs, 8-12 short questions, and 'hints' (REQUIRED, at least 4 items, never empty: each time the lecturer said this is important / will come in the exam / written question, citing the EARLIEST [MM:SS] time the point appears, never a repeated later mention) = places where the lecturer said it is important / in the exam. Plain text only."""
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
 def gemini_json(prompt, body, max_out=30000, think="medium"):
@@ -398,7 +398,9 @@ Return the corrected notes as JSON in EXACTLY the same schema. Rules:
 2. Every fact must be supported by the transcript. Remove or fix anything invented, and fix numbers that differ from the transcript.
 3. AUDIT EVERY number (lengths, levels, counts), nerve, artery, vein, lymph drainage, innervation type (sympathetic vs parasympathetic vs somatic), muscle, classification and superlative against standard textbooks (Gray's, Moore, Netter, Guyton, Robbins). If the lecturer's statement conflicts with them, KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
 4. If the transcript wording itself looks like an ASR slip (e.g. an impossible number or term), write the most likely correct term and add " [CHECK: heard as ...]".
-5. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
+5. COVERAGE AUDIT: list every anatomical part, opening, sphincter, number, nerve, artery, vein and lymph group the TRANSCRIPT mentions and confirm each one appears in the notes in its correct section; restore anything missing to its correct section (never leave a named part without its own topic).
+6. ASR-slip sanitizer: never keep a wrong term the lecturer obviously mispronounced or the ASR mis-heard (e.g. write 'pulled forward and upward (traction)' instead of 'attracted forward', 'a normal dilatation' instead of 'cystic swelling' for a fossa); write the corrected term and append " [CHECK: heard as ...]".
+7. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
 
 REVIEW_Q = """You are a senior medical educator checking exam questions written from a lecture. INPUT has the QUESTIONS JSON and the lecture TRANSCRIPT.
 Return the corrected questions as JSON in EXACTLY the same schema. Rules:
@@ -406,7 +408,9 @@ Return the corrected questions as JSON in EXACTLY the same schema. Rules:
 2. Remove any question not supported by the lecture. Keep 15-25 MCQs and 8-12 short questions.
 3. If the lecture's answer conflicts with standard textbooks (Gray's, Moore, Netter, Guyton), keep the lecture answer and append to 'why' (or 'a'): " [CHECK: textbook says ...]". Only for clear conflicts you are sure of.
 4. Wording of superlatives (narrowest, longest, only, always) must be exactly accurate; rewrite if ambiguous.
-5. short[].doctor_quote must be copied verbatim from the transcript or be empty. Plain text only."""
+5. short[].doctor_quote must be copied verbatim from the transcript or be empty.
+6. Never keep an ASR slip in the question or answer text (write 'pulled forward and upward (traction)' instead of 'attracted forward', 'a normal dilatation' instead of 'cystic swelling'); the verbatim doctor_quote may keep the original wording.
+7. Distractors must stay plausible and from the same anatomical category; replace any distractor that is obviously unrelated. Plain text only."""
 
 def review(kind_prompt, label, data, transcript, notes=None):
     if os.environ.get("REVIEW", "1") != "1": return data
@@ -429,7 +433,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0;break-inside:avoid}th{bac
 .ar{direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Noto Sans Arabic','Noto Sans',serif;font-size:12.5pt;line-height:2}
 .ts{direction:ltr;display:inline-block;background:#0f766e;color:#fff;border-radius:10px;padding:0 8px;font-size:8.5pt;margin:0 0 3px;font-family:'DejaVu Sans',sans-serif}
 p.seg{margin:6px 0 12px;break-inside:avoid}.en{direction:ltr;unicode-bidi:isolate;font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:10.5pt}
-.fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm;border:1px solid #cde}.cap{font-size:9.5pt;color:#333}.credit{font-size:7pt;color:#777}.meta{color:#555;font-size:9pt;margin-bottom:10px}.q{margin:8px 0;break-inside:avoid}.ans{color:#0f766e;font-weight:700}"""
+.fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm;border:1px solid #cde}.cap{font-size:9.5pt;color:#333}.credit{font-size:7pt;color:#777}.meta{color:#555;font-size:9pt;margin-bottom:10px}.q{margin:8px 0;break-inside:avoid}.ans{color:#0f766e;font-weight:700}.chk{display:inline-block;background:#eef2ff;border:1px solid #818cf8;color:#3730a3;border-radius:6px;padding:0 6px;font-size:9pt}"""
 
 def page(title, body, rtl=False):
     return f"<!doctype html><html lang=\"{'ar' if rtl else 'en'}\"><meta charset=\"utf-8\"><title>{E(title)}</title><style>{CSS}</style><body>{body}</body></html>"
@@ -492,6 +496,7 @@ def render_notes(d, meta, state=None):
             tb = t.get("table")
             if tb: h += f"<table><caption>{E(tb['caption'])}</caption><tr>" + "".join(f"<th>{E(c)}</th>" for c in tb["columns"]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c)}</td>" for c in r) + "</tr>" for r in tb["rows"]) + "</table>"
     if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
+    h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
     return page(d["title"], h)
 
 def short_html(x):
@@ -500,12 +505,25 @@ def short_html(x):
         q += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin-top:4px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
     return q + "</div>"
 
+def _shuffle_mcq(d):
+    rng = random.Random()
+    for q in d.get("mcq", []):
+        ch, ans = q.get("choices", []), q.get("answer", "")
+        if len(ch) != 4 or ans not in "ABCD": continue
+        old_i = "ABCD".index(ans)
+        idx = list(range(4)); rng.shuffle(idx)
+        q["choices"] = [ch[i] for i in idx]
+        q["answer"] = "ABCD"[idx.index(old_i)]
+    return d
+
 def render_questions(d, meta):
+    d = _shuffle_mcq(d)
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
     for i, q in enumerate(d["mcq"], 1):
         h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
     h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x) for x in d["short"])
     if d.get("hints"): h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x.get('time',''))}</span> {E(x.get('text',''))}</li>" for x in d["hints"]) + "</ul>"
+    h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
     return page(d["title"], h)
 
 def render_verbatim(text, title, meta):
@@ -666,18 +684,18 @@ def main():
         text = open(a.transcript, encoding="utf-8").read(); total = duration(a.audio) if os.path.exists(a.audio) else 1440; engines = ["gemini native (earlier run)"]
     else: text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
-    meta = f"Duration {int(total)//60} min | engines: {', '.join(engines)}"
+    meta = f"Duration {int(total)//60} min"
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
-        jobs = [lambda: cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
-                lambda: cached(state, "q4"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
+        jobs = [lambda: cached(state, "notes5"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
+                lambda: cached(state, "q5"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes5"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q4"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes4"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes5"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q5"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes5"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
