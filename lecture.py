@@ -107,7 +107,7 @@ def groq(path):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     r = subprocess.run(["curl","-s","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
-        "-F","model=whisper-large-v3","-F","file=@"+path,"-F","response_format=verbose_json","-F","prompt=Egyptian Arabic lecture with English medical terms kept in English"],
+        "-F","model=whisper-large-v3","-F","file=@"+path,"-F","response_format=verbose_json","-F","language=ar","-F","temperature=0"],
         capture_output=True, text=True).stdout
     j = json.loads(r); return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
 
