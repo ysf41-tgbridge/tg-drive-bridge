@@ -408,7 +408,7 @@ def render_notes(d, meta, state=None):
     return page(d["title"], h)
 
 def short_html(x):
-    q = f"<div class=q><b>{E(x['q'])}</b><br>{E(x['a'])}"
+    q = f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{E(x['q'])}</b><br>{E(x['a'])}"
     if x.get("doctor_quote"):
         q += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin-top:4px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
     return q + "</div>"
@@ -416,7 +416,7 @@ def short_html(x):
 def render_questions(d, meta):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
     for i, q in enumerate(d["mcq"], 1):
-        h += f"<div class=q><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
+        h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
     h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x) for x in d["short"])
     h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x['time'])}</span> {E(x['text'])}</li>" for x in d.get("hints", [])) + "</ul>"
     return page(d["title"], h)
