@@ -398,8 +398,8 @@ Return the corrected notes as JSON in EXACTLY the same schema. Rules:
 2. Every fact must be supported by the transcript. Remove or fix anything invented, and fix numbers that differ from the transcript.
 3. AUDIT EVERY number (lengths, levels, counts), nerve, artery, vein, lymph drainage, innervation type (sympathetic vs parasympathetic vs somatic), muscle, classification and superlative against standard textbooks (Gray's, Moore, Netter, Guyton, Robbins). If the lecturer's statement conflicts with them, KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
 4. If the transcript wording itself looks like an ASR slip (e.g. an impossible number or term), write the most likely correct term and add " [CHECK: heard as ...]".
-5. COVERAGE AUDIT: list every anatomical part, opening, sphincter, number, nerve, artery, vein and lymph group the TRANSCRIPT mentions and confirm each one appears in the notes in its correct section; restore anything missing to its correct section (never leave a named part without its own topic).
-6. ASR-slip sanitizer: never keep a wrong term the lecturer obviously mispronounced or the ASR mis-heard (e.g. write 'pulled forward and upward (traction)' instead of 'attracted forward', 'a normal dilatation' instead of 'cystic swelling' for a fossa); write the corrected term and append " [CHECK: heard as ...]".
+5. COVERAGE AUDIT: list every anatomical part, opening, sphincter, number, nerve, artery, vein and lymph group the TRANSCRIPT mentions and confirm each one appears in the notes in its correct section; restore anything missing to its correct section. Every named part/subdivision MUST have its OWN topic with the part's name as the heading: if one part's bullets sit under another part's heading (e.g. prostatic facts under a 'Pre-prostatic part' topic), split them into a correctly named topic. SUBJECT PURITY: no bullet about subject B may remain in subject A's section (e.g. female-urethra openings, veins or lymphatics inside the male-urethra section) - move each stray fact to its own subject's section, or drop it if already stated there.
+6. ASR-slip sanitizer: never keep a wrong term the lecturer obviously mispronounced or the ASR mis-heard, in ANY wording: the word 'attracted' describing the penis must become 'pulled forward and upward (traction)'; the words 'cystic swelling' describing a normal fossa must become 'a normal dilatation'. Write only the corrected term and append " [CHECK: heard as ...]"; search every bullet, callout and table cell for these slips before finishing.
 7. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
 
 REVIEW_Q = """You are a senior medical educator checking exam questions written from a lecture. INPUT has the QUESTIONS JSON and the lecture TRANSCRIPT.
@@ -690,13 +690,13 @@ def main():
     stage(3, "organise")
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
-        jobs = [lambda: cached(state, "notes7"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
-                lambda: cached(state, "q7"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes7"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
+        jobs = [lambda: cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
+                lambda: cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes7"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q7"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes7"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
