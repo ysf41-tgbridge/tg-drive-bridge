@@ -1,6 +1,6 @@
 """Pull files sent to a Telegram bot (up to 2 GB, via MTProto) and upload them to Google Drive.
 Runs once per invocation (scheduled by GitHub Actions)."""
-import asyncio, os, sys, time, json, re, glob, subprocess, pathlib, requests
+import hashlib, asyncio, os, sys, time, json, re, glob, subprocess, pathlib, requests
 from telethon import TelegramClient
 
 API_ID = int(os.environ["TG_API_ID"])
@@ -123,6 +123,49 @@ def send_pdf(chat_id, path, caption):
     return False
 
 
+def tg(method, **data):
+    try:
+        r = requests.post(BOT + "/" + method, data=data, timeout=60)
+        return r.json().get("result") if r.ok else None
+    except requests.RequestException as e:
+        log(method, "failed", e); return None
+
+
+STAGES = ["تجهيز الصوت", "التفريغ والتحليل", "تنظيم المحتوى", "تجهيز الملف"]
+
+
+def bar(n):
+    n = max(0, min(4, n)); return "▰" * (n * 3) + "▱" * (12 - n * 3) + f" {n * 25}%"
+
+
+class Progress:
+    def __init__(self, chat_id):
+        self.chat_id, self.last = chat_id, None
+        m = tg("sendMessage", chat_id=chat_id, text="جاري التجهيز\n" + bar(0))
+        self.mid = (m or {}).get("message_id")
+
+    def update(self, n, label):
+        txt = "جاري التجهيز\n" + bar(n) + "\n" + "\n".join(("✅ " if i < n else ("⏳ " if i == n else "▫️ ")) + st for i, st in enumerate(STAGES)) + (f"\n{label}" if label else "")
+        if self.mid and txt != self.last:
+            tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=txt); self.last = txt
+
+    def done(self, text):
+        if self.mid: tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=text)
+
+
+def run_lecture(args, chat_id, env):
+    """runs lecture.py, mirrors its STAGE lines into the progress message; returns exit code"""
+    prog = Progress(chat_id)
+    p = subprocess.Popen([sys.executable, "lecture.py"] + args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in p.stdout:
+        print(line, end="", flush=True)
+        m = re.match(r"STAGE (\d) \S+\s*(.*)", line.strip())
+        if m: prog.update(int(m.group(1)) - 1, m.group(2))
+    p.wait()
+    prog.done("تم. الملفات وصلت." if p.returncode == 0 else ("وقفت مؤقتا عند الحد المجاني اليومي." if p.returncode == 75 else "حصلت مشكلة."))
+    return p.returncode
+
+
 def run_transcribe(path, name, chat_id, msg_id, mode):
     """returns 'done' | 'paused' | 'failed'. Output PDFs are uploaded to Drive and sent back in the chat."""
     out = os.path.join("tout", str(msg_id)); os.makedirs(out, exist_ok=True)
@@ -131,19 +174,31 @@ def run_transcribe(path, name, chat_id, msg_id, mode):
     src = os.path.join(out, name); 
     if os.path.abspath(src) != os.path.abspath(path): os.replace(path, src); path = src
     env = dict(os.environ); env["TSTATE"] = "tstate"
-    p = subprocess.run([sys.executable, "lecture.py", path, out, "--mode", mode, "--title", title], env=env)
-    if p.returncode == 75:
+    extra = ["--nofigs"] if os.environ.get("IMAGES") == "0" else []
+    rc = run_lecture([path, out, "--mode", mode, "--title", title] + extra, chat_id, env)
+    if rc == 75:
         return "paused"
-    if p.returncode != 0:
+    if rc != 0:
         return "failed"
     pdfs = sorted(glob.glob(os.path.join(out, "*.pdf")))
-    labels = {"verbatim": "التفريغ الحرفي", "notes": "المذكرة", "questions": "الأسئلة المهمة"}
+    labels = {"verbatim": "التفريغ الحرفي", "notes": "المذكرة", "questions": "الأسئلة المهمة", "pictures": "صور المحاضرة"}
     ok = True
     for f in pdfs:
         kind = next((k for k in labels if f.endswith("." + k + ".pdf")), "notes")
         upload(f, os.path.basename(f), "application/pdf")
         ok = send_pdf(chat_id, f, f"{labels[kind]} - {title}") and ok
     return "done" if ok else "failed"
+
+
+def run_pictures(name, chat_id):
+    """pictures for a lecture typed by name (no audio)"""
+    out = os.path.join("tout", "pics_" + hashlib.md5(name.encode()).hexdigest()[:8]); os.makedirs(out, exist_ok=True)
+    env = dict(os.environ); env["TSTATE"] = "tstate"
+    rc = run_lecture(["-", out, "--topic", name, "--title", name], chat_id, env)
+    if rc == 3: say(chat_id, "ملقيتش صور مناسبة للاسم ده. جرب اسم تاني أو بالإنجليزي."); return 0
+    if rc != 0: say(chat_id, "حصلت مشكلة في جلب الصور."); return 1
+    f = os.path.join(out, "pictures.pdf")
+    return 0 if send_pdf(chat_id, f, f"صور على المحاضرة - {name}") else 1
 
 
 def queue_add(chat_id, msg_id, mode):
@@ -166,8 +221,10 @@ def dispatched_items():
     if os.environ.get("RESUME") == "1":
         return queue_items(), None
     c, m = os.environ.get("CHAT_ID", "").strip(), os.environ.get("MSG_ID", "").strip()
+    if os.environ.get("ACTION") == "pictures" and c and os.environ.get("NAME", "").strip():
+        return [{"update_id": None, "chat_id": int(c), "kind": "pictures", "name": os.environ["NAME"].strip()[:120]}], None
     if c and m:
-        return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch"}], None
+        return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch", "action": os.environ.get("ACTION", "file"), "mode": os.environ.get("MODE", "")}], None
     return None
 
 
@@ -185,6 +242,8 @@ async def main():
     os.makedirs("dl", exist_ok=True)
     for it in items:
         try:
+            if it["kind"] == "pictures":
+                fails += run_pictures(it["name"], it["chat_id"]); continue
             msg = await client.get_messages(it["chat_id"], ids=it["msg_id"])
             if not msg or not msg.media:
                 alt = await client.get_messages(None, ids=it["msg_id"])
@@ -205,14 +264,13 @@ async def main():
             log(f"downloaded in {time.time()-t0:.0f}s, {os.path.getsize(path)} bytes")
             go, cap = wants_transcribe(msg, name)
             if it["kind"] == "resume": go, cap = True, "mode:" + it.get("mode", "all")
+            if it.get("action") == "transcribe": go = True      # button pressed in the chat
             mime = msg.file.mime_type if msg.file and msg.file.mime_type else "application/octet-stream"
-            if it["kind"] != "resume":
+            if it["kind"] != "resume" and it.get("action") != "transcribe":
                 res = upload(path, name, mime)
                 log("uploaded to Drive, size", res.get("size"))
             if go:
-                mode = it["mode"] if it["kind"] == "resume" else transcribe_mode(cap)
-                if it["kind"] != "resume":
-                    say(it["chat_id"], "وصل الريكورد وبدأت التفريغ. هبعتلك الملفات هنا أول ما تخلص.")
+                mode = it["mode"] if it["kind"] == "resume" else (it["mode"] if it.get("mode") else transcribe_mode(cap))
                 r = run_transcribe(path, name, it["chat_id"], it["msg_id"], mode)
                 log("transcribe result:", r)
                 if r == "paused":

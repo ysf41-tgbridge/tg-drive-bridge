@@ -80,11 +80,13 @@ def groq(path):
 def transcribe_chunk(state, path, tag):
     data = base64.b64encode(open(path,"rb").read()).decode()
     parts = [{"text": PROMPT + (("\nGlossary (keep spelling):\n"+VOCAB) if VOCAB else "")}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
+    paused = False
     for m in CHAIN:
         try:
             return cached(state, tag + m + PROMPT, lambda: {"engine": m, "text": call(m, parts)})
-        except QuotaPause: continue
+        except QuotaPause: paused = True; continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
+    if paused and not os.environ.get("GROQ_API_KEY"): raise QuotaPause("all Gemini engines hit their daily free quota")
     return cached(state, tag + "groq", lambda: {"engine": "groq-whisper (last resort)", "text": groq(path)})
 
 def clean(t):
@@ -105,7 +107,7 @@ def build_transcript(src, out, state):
             tp = str(p) + ".part.ogg"; cut_opus(src, s, e, tp); os.replace(tp, p)
         r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}")
         engines.add(r["engine"]); parts.append(shift(clean(r["text"]).strip(), s))
-        print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True)
+        print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
     return "\n\n".join(parts), total, sorted(engines)
 
 # ---------- notes / questions ----------
@@ -273,19 +275,34 @@ def to_pdf(html_s, out):
     p = pathlib.Path(out).with_suffix(".html"); p.write_text(html_s, encoding="utf-8")
     sh("google-chrome","--headless=new","--no-sandbox","--disable-gpu","--no-pdf-header-footer","--print-to-pdf="+str(out),"file://"+str(p.resolve()))
 
+def stage(n, label): print(f"STAGE {n} {label}", flush=True)
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); a = ap.parse_args()
-    out = pathlib.Path(a.outdir); state = out / ".state"; state.mkdir(parents=True, exist_ok=True)
+    ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); ap.add_argument("--title", default="")
+    ap.add_argument("--nofigs", action="store_true"); ap.add_argument("--topic", default=""); a = ap.parse_args()
+    out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True)
+    if a.topic:   # "pictures for a lecture by name": no audio, topics come from the name
+        stage(2, "topics")
+        d = cached(state, "ptopic" + a.topic, lambda: llm_json(FIG_PROMPT, "LECTURE NAME: " + a.topic))
+        d["title"] = a.title or a.topic
+        stage(3, "pictures"); ph, n = render_pictures(d, state)
+        if not n: print("no pictures found"); sys.exit(3)
+        stage(4, "build"); out.mkdir(parents=True, exist_ok=True); to_pdf(ph, out / "pictures.pdf"); print("done"); return
     name = pathlib.Path(a.audio).stem
+    title = a.title or name
+    stage(1, "audio")
     text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     meta = f"Duration {int(total)//60} min | engines: {', '.join(engines)}"
-    if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, name, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(NOTES_PROMPT, text)), meta, state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
-    if a.mode in ("images", "all"):
-        ph, n = render_pictures(cached(state, "figs"+hashlib.md5(text.encode()).hexdigest(), lambda: llm_json(FIG_PROMPT, text)), state)
+    h = hashlib.md5(text.encode()).hexdigest()
+    stage(3, "organise")
+    if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("images", "all") and not a.nofigs:
+        ph, n = render_pictures(cached(state, "figs"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
+    stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
 
 if __name__ == "__main__":
