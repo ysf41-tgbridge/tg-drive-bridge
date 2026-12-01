@@ -360,6 +360,10 @@ def _norm(x): return set(re.findall(r"[a-z0-9]{3,}", (x if isinstance(x, str) el
 def _sim(a, b):
     a, b = _norm(a), _norm(b)
     return len(a & b) / max(1, min(len(a), len(b))) if a and b else 0
+def _bsim(u, t):
+    a = " ".join(x if isinstance(x, str) else x.get("text", "") for x in u.get("bullets", []))
+    b = " ".join(x if isinstance(x, str) else x.get("text", "") for x in t.get("bullets", []))
+    return _sim(a, b) if a and b else 0
 def dedupe_notes(d):
     """merge repeated topics/bullets/callouts coming from separate chunks into one coherent note"""
     topics = []   # (section_idx, topic)
@@ -367,7 +371,7 @@ def dedupe_notes(d):
     for s in d.get("sections", []):
         ns = dict(s, topics=[])
         for t in s.get("topics", []):
-            m = next((u for u in topics if _sim(u["heading"], t["heading"]) >= 0.8 and len(_norm(u["heading"])) > 0), None)
+            m = next((u for u in topics if (_sim(u["heading"], t["heading"]) >= 0.6 or _bsim(u, t) >= 0.5) and len(_norm(u["heading"])) > 0), None)
             if m:
                 for b in t.get("bullets", []):
                     if not any(_sim(b, x) >= 0.75 for x in m["bullets"]): m["bullets"].append(b)
@@ -389,6 +393,7 @@ def dedupe_notes(d):
             t["callouts"] = [c for c in t.get("callouts", []) if not any(_sim(c["text"], x) >= 0.85 for x in seen) and not seen.append(c["text"])]
     return dict(d, sections=out)
 
+FIGSEEN = set()
 def render_notes(d, meta, state=None):
     d = dedupe_notes(d)
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
@@ -403,7 +408,9 @@ def render_notes(d, meta, state=None):
             for c in t.get("callouts", []):
                 cls = "mcq" if c["type"].startswith("MCQ") else "imp"
                 h += f"<div class='box {cls}'><h6>{E(c['type'])}</h6>{E(c['text'])}</div>"
-            if state is not None and t.get("figure_query"): h += fig_html(get_figure(state, t["figure_query"]))
+            if state is not None and t.get("figure_query"):
+                f = get_figure(state, t["figure_query"])
+                if f and f["title"] not in FIGSEEN: FIGSEEN.add(f["title"]); h += fig_html(f)
             tb = t.get("table")
             if tb: h += f"<table><caption>{E(tb['caption'])}</caption><tr>" + "".join(f"<th>{E(c)}</th>" for c in tb["columns"]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c)}</td>" for c in r) + "</tr>" for r in tb["rows"]) + "</table>"
     if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
