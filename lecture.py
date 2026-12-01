@@ -110,6 +110,7 @@ def cached(state, key, fn):
     v = fn(); f.write_text(json.dumps({"v": v}, ensure_ascii=False)); return v
 
 
+BLOCKSTATE = []
 GROQ_TEXT = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]   # free Groq text models: 8K TPM, 200K tokens/day each; the Gemini API is kept for audio only
 GEMINI_TEXT_FALLBACK = os.environ.get("GEMINI_TEXT_FALLBACK", "1") == "1"      # only if every Groq text model fails
 class TooBig(Exception): pass
@@ -324,7 +325,8 @@ def llm_json(prompt, transcript, first=None):
                 if parts:   # rolling context: where this block sits, so headings continue instead of restarting
                     hs = [x.get("heading", "") for p in parts for x in (p.get("sections") or []) if isinstance(x, dict)]
                     if hs: ctx = "\nSections already written for earlier parts (continue the lecture, do not repeat them): " + "; ".join(hs[-12:])
-                parts.append(json.loads(groq_chat(prompt + (note % (n + 1, len(blocks)) if note else "") + ctx + "\n\nTRANSCRIPT:\n" + b, as_json=True, max_out=3500, first=first)))
+                pp = prompt + (note % (n + 1, len(blocks)) if note else "") + ctx + "\n\nTRANSCRIPT:\n" + b
+                parts.append(json.loads(cached(BLOCKSTATE[0], "blk" + hashlib.md5(pp.encode()).hexdigest(), lambda: groq_chat(pp, as_json=True, max_out=3500, first=first))) if BLOCKSTATE else json.loads(groq_chat(pp, as_json=True, max_out=3500, first=first)))
             return merge_json(parts)
         except Exception as e: print("groq json failed, falling back:", str(e)[:120], file=sys.stderr)
         if not GEMINI_TEXT_FALLBACK: raise RuntimeError("text generation failed on Groq")
@@ -556,7 +558,7 @@ def stage(n, label): print(f"STAGE {n} {label}", flush=True)
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("audio"); ap.add_argument("outdir"); ap.add_argument("--mode", default="all"); ap.add_argument("--title", default="")
     ap.add_argument("--nofigs", action="store_true"); ap.add_argument("--topic", default=""); ap.add_argument("--transcript", default=""); a = ap.parse_args()
-    out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True)
+    out = pathlib.Path(a.outdir); state = pathlib.Path(os.environ.get("TSTATE") or (out / ".state")); state.mkdir(parents=True, exist_ok=True); BLOCKSTATE.append(state)
     if a.topic:   # "pictures for a lecture by name": no audio, topics come from the name
         stage(2, "topics")
         d = cached(state, "ptopic2" + a.topic, lambda: llm_json(TOPIC_PROMPT.replace("__NAME__", a.topic), "Only the lecture name is given; produce the subtopic list from the name."))
