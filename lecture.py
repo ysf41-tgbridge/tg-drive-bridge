@@ -6,8 +6,24 @@ Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.stat
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
-CHAIN = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
-STRONG = 2   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
+STRONG = 4   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
+
+def pt_today():
+    from datetime import datetime, timezone, timedelta
+    return str((datetime.now(timezone.utc) + timedelta(hours=-8)).date())   # free-tier daily quotas reset midnight Pacific
+
+def exhausted(state):
+    try: d = json.loads((state / "exhausted.json").read_text())
+    except Exception: d = {}
+    return {m for m, dt in d.items() if dt == pt_today()}
+
+def mark_exhausted(state, m):
+    f = state / "exhausted.json"
+    try: d = json.loads(f.read_text())
+    except Exception: d = {}
+    d[m] = pt_today(); f.write_text(json.dumps(d))
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 CHUNK_S, MAX_S = 420, 480          # target / hard max chunk seconds (fewer seams)
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
@@ -105,13 +121,15 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/flac","data":data}}]
     cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
+    ex = exhausted(state)
     for m in CHAIN:
+        if m in ex: paused = True; continue   # known daily-capped today (Pacific)
         if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
             continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
         try:
             return cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
         except QuotaPause:
-            paused = True; continue
+            paused = True; mark_exhausted(state, m); continue
         except Exception as e: print("engine failed", m, str(e)[:120], file=sys.stderr)
     if paused:
         raise QuotaPause("strong engines hit their daily free quota; pausing for cron resume")
@@ -152,7 +170,7 @@ def reconcile(state, text, seams):
     if not seams: return text
     def go():
         p = RECON_PROMPT.replace("{seams}", ", ".join(seams)) + "\n\nTRANSCRIPT:\n" + text
-        for m in CHAIN[:2]:
+        for m in TEXT_CHAIN:
             try:
                 return call(m, [{"text": p}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
             except QuotaPause: continue
@@ -194,7 +212,7 @@ Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS th
 Only from the lecture. 15-25 MCQs, 8-12 short questions, and 'hints' = places where the lecturer said it is important / in the exam. Plain text only."""
 
 def llm_json(prompt, transcript):
-    for m in CHAIN[:2]:
+    for m in [CHAIN[0], CHAIN[1], "gemini-3.5-flash-lite"]:
         try:
             t = call(m, [{"text": prompt + "\n\nTRANSCRIPT:\n" + transcript}], {"responseMimeType":"application/json"})
             j = json.loads(t)
