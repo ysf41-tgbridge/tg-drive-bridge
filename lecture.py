@@ -459,7 +459,9 @@ def get_figure(state, query):
             t = x["title"] + " " + x["caption"]
             return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
         c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
-        c = [x for x in c if words & set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))]
+        stem = lambda ws: {w[:5] for w in ws}
+        need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
+        c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
         if not c: return None
         c.sort(key=lambda x: -score(x))
         c = [x for x in c if x["title"] not in USED] or c
@@ -467,7 +469,7 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig7" + query, go)
+    try: return cached(state, "fig8" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f):
