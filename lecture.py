@@ -7,8 +7,12 @@ import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.reques
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
-STRONG = 5   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+KEY2 = os.environ.get("GEMINI_API_KEY2", "")   # second AI Studio project on the same account (user-approved), a quota tier before Groq
+if KEY2:
+    CHAIN = CHAIN[:5] + [m + "@2" for m in CHAIN[:5]] + CHAIN[5:]
+STRONG = 10 if KEY2 else 5   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
+if KEY2: TEXT_CHAIN = TEXT_CHAIN + [m + "@2" for m in TEXT_CHAIN]
 
 def pt_today():
     from datetime import datetime, timezone, timedelta
@@ -73,11 +77,13 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
 TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
 
 def call(model, parts, cfg=None, tries=5):
+    key = KEY
+    if model.endswith("@2"): model, key = model[:-2], KEY2
     for i in range(tries):
         body = {"contents":[{"role":"user","parts":parts}]}
         if cfg: body["generationConfig"] = cfg
         req = urllib.request.Request(API.format(model), json.dumps(body).encode(),
-              {"Content-Type":"application/json","x-goog-api-key":KEY})
+              {"Content-Type":"application/json","x-goog-api-key":key})
         try:
             j = json.loads(urllib.request.urlopen(req, timeout=600).read())
             c = j["candidates"][0]

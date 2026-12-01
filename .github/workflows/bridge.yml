@@ -54,6 +54,7 @@ jobs:
           G_ENDPOINT_URL: ${{ secrets.G_ENDPOINT_URL }}
           G_ENDPOINT_KEY: ${{ secrets.G_ENDPOINT_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY2: ${{ secrets.GEMINI_API_KEY2 }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
           MSG_ID: ${{ github.event.client_payload.msg_id || github.event.inputs.msg_id }}
