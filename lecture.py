@@ -472,9 +472,10 @@ def get_figure(state, query):
     try: return cached(state, "fig8" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
-def fig_html(f):
+def fig_html(f, why=""):
     if not f: return ""
-    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(html.unescape(f['caption']))}</div>"
+    wy = f"<div class=cap style='color:#444;font-style:italic'>In the lecture: {E(why)}</div>" if why else ""
+    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(html.unescape(f['caption']))}</div>{wy}"
             f"<div class=credit>{E(f['title'][5:])} | {E(f['author'])} | {E(f['license'])} | commons.wikimedia.org</div></div>")
 
 TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
@@ -482,7 +483,7 @@ TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specifi
 query rules: a short English Wikimedia-style search phrase for a labelled diagram of that subtopic; it MUST contain the specific anatomical/medical terms of the subtopic (e.g. 'nephron structure diagram', 'renal artery blood supply', 'juxtaglomerular apparatus'); never the bare word 'anatomy' alone."""
 
 FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, lecture order) as JSON only:
-{"title":str,"topics":[{"heading":str,"query":str}]}  where query = short English Wikimedia-Commons style search phrase for a labelled anatomy/pathology/physiology diagram of that topic. Only topics really covered."""
+{"title":str,"topics":[{"heading":str,"query":str,"why":str}]}  where why = ONE short English sentence saying what the lecturer actually said or stressed about this topic (so the figure is tied to a real point in the lecture); query = short English Wikimedia-Commons style search phrase for a labelled anatomy/pathology/physiology diagram of that topic. Only topics really covered."""
 
 def render_pictures(d, state):
     h = f"<div class=banner>{E(d['title'])}</div>"
@@ -501,7 +502,7 @@ def render_pictures(d, state):
     for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
-        n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f)
+        n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
     return page(d["title"], h), n
 
 def to_pdf(html_s, out):
@@ -535,13 +536,13 @@ def main():
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text, GROQ_TEXT[0])),
                 lambda: cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text, GROQ_TEXT[1])),
-                lambda: (cached(state, "figs"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes2"+h, lambda: llm_json(NOTES_PROMPT, text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q2"+h, lambda: llm_json(Q_PROMPT, text)), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figs"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
