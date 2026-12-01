@@ -110,8 +110,16 @@ def ack(update_id):
     requests.get(BOT + "/getUpdates", params={"offset": update_id + 1, "timeout": 0}, timeout=60)
 
 
+def dispatched_items():
+    c, m = os.environ.get("CHAT_ID", "").strip(), os.environ.get("MSG_ID", "").strip()
+    if c and m:
+        return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch"}], None
+    return None
+
+
 async def main():
-    items, last = pending_files()
+    d = dispatched_items()
+    items, last = d if d else pending_files()
     log(f"{len(items)} file message(s) pending")
     if not items:
         if last is not None:
@@ -125,6 +133,10 @@ async def main():
     for it in items:
         try:
             msg = await client.get_messages(it["chat_id"], ids=it["msg_id"])
+            if not msg or not msg.media:
+                alt = await client.get_messages(None, ids=it["msg_id"])
+                if alt and getattr(alt, "chat_id", None) == it["chat_id"]:
+                    msg = alt
             if msg and msg.sender_id not in ALLOWED:
                 log("skip: sender not allowlisted")
                 continue
@@ -146,7 +158,8 @@ async def main():
             log("FAILED", it["msg_id"], type(e).__name__, e)
     await client.disconnect()
     if fails == 0:
-        ack(last)
+        if last is not None:
+            ack(last)
     else:
         log("some files failed; updates left unacknowledged for retry")
     return 1 if fails else 0

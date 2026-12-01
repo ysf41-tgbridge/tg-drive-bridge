@@ -1,11 +1,13 @@
 name: telegram-to-drive
 on:
-  schedule:
-    - cron: "*/10 * * * *"
+  repository_dispatch:
+    types: [tg-file]
   workflow_dispatch:
-concurrency:
-  group: bridge
-  cancel-in-progress: false
+    inputs:
+      chat_id:
+        required: false
+      msg_id:
+        required: false
 jobs:
   pull:
     runs-on: ubuntu-latest
@@ -17,7 +19,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python bridge.py
+      - name: run bridge (retry up to 3 times)
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -25,3 +27,7 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           G_ENDPOINT_URL: ${{ secrets.G_ENDPOINT_URL }}
           G_ENDPOINT_KEY: ${{ secrets.G_ENDPOINT_KEY }}
+          CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
+          MSG_ID: ${{ github.event.client_payload.msg_id || github.event.inputs.msg_id }}
+        run: |
+          for i in 1 2 3; do python bridge.py && exit 0; echo "attempt $i failed"; sleep 20; done; exit 1
