@@ -483,8 +483,12 @@ FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, 
 def render_pictures(d, state):
     h = f"<div class=banner>{E(d['title'])}</div>"
     n = 0; seen = set()
-    for i, t in enumerate(d["topics"], 1):
-        f = get_figure(state, t["query"])
+    from concurrent.futures import ThreadPoolExecutor
+    def _g(t):
+        try: return get_figure(state, t["query"])
+        except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
+    with ThreadPoolExecutor(3) as ex: figs = list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+    for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
         n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f)
