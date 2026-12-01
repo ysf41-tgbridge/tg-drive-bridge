@@ -8,6 +8,8 @@ API_HASH = os.environ["TG_API_HASH"]
 BOT_TOKEN = os.environ["TG_BOT_TOKEN"]
 G_ENDPOINT_URL = os.environ["G_ENDPOINT_URL"]
 G_ENDPOINT_KEY = os.environ["G_ENDPOINT_KEY"]
+ALLOWED = {int(x) for x in os.environ["TG_ALLOWED_USER_IDS"].replace(" ","").split(",") if x}
+assert ALLOWED, "allowlist must not be empty"
 FOLDER_NAME = os.environ.get("DRIVE_FOLDER", "Telegram bridge uploads")
 BOT = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
@@ -86,8 +88,12 @@ def pending_files():
     ups = r.json()["result"]
     items = []
     for u in ups:
-        m = u.get("message") or u.get("channel_post")
+        m = u.get("message")
         if not m:
+            continue
+        sender = (m.get("from") or {}).get("id")
+        if m["chat"].get("type") != "private" or sender not in ALLOWED or m["chat"]["id"] not in ALLOWED:
+            log("ignored message from non-allowlisted sender")
             continue
         kind = None
         for k in ("document", "video", "audio", "voice", "video_note", "photo", "animation"):
@@ -119,18 +125,21 @@ async def main():
     for it in items:
         try:
             msg = await client.get_messages(it["chat_id"], ids=it["msg_id"])
+            if msg and msg.sender_id not in ALLOWED:
+                log("skip: sender not allowlisted")
+                continue
             if not msg or not msg.media:
                 log("message not found via MTProto", it["msg_id"])
                 fails += 1
                 continue
             name = (msg.file.name if msg.file and msg.file.name else None) or \
                    f"telegram_{it['msg_id']}{(msg.file.ext if msg.file and msg.file.ext else '')}"
-            log("downloading", name, msg.file.size if msg.file else "?")
+            log("downloading file", msg.file.size if msg.file else "?")
             t0 = time.time()
             path = await client.download_media(msg, file=os.path.join("dl", f"{it['msg_id']}_{name}"))
             log(f"downloaded in {time.time()-t0:.0f}s, {os.path.getsize(path)} bytes")
             res = upload(path, name, folder, msg.file.mime_type if msg.file and msg.file.mime_type else "application/octet-stream")
-            log("uploaded to Drive:", json.dumps(res))
+            log("uploaded to Drive, size", res.get("size"))
             os.remove(path)
         except Exception as e:
             fails += 1
