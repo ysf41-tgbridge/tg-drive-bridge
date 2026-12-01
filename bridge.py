@@ -6,10 +6,9 @@ from telethon import TelegramClient
 API_ID = int(os.environ["TG_API_ID"])
 API_HASH = os.environ["TG_API_HASH"]
 BOT_TOKEN = os.environ["TG_BOT_TOKEN"]
-G_CLIENT_ID = os.environ["G_CLIENT_ID"]
-G_CLIENT_SECRET = os.environ["G_CLIENT_SECRET"]
-G_REFRESH_TOKEN = os.environ["G_REFRESH_TOKEN"]
-FOLDER_NAME = os.environ.get("DRIVE_FOLDER", "Telegram files")
+G_ENDPOINT_URL = os.environ["G_ENDPOINT_URL"]
+G_ENDPOINT_KEY = os.environ["G_ENDPOINT_KEY"]
+FOLDER_NAME = os.environ.get("DRIVE_FOLDER", "Telegram bridge uploads")
 BOT = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
 
@@ -18,11 +17,13 @@ def log(*a):
 
 
 def gtoken():
-    r = requests.post("https://oauth2.googleapis.com/token", data={
-        "client_id": G_CLIENT_ID, "client_secret": G_CLIENT_SECRET,
-        "refresh_token": G_REFRESH_TOKEN, "grant_type": "refresh_token"}, timeout=60)
+    # Apps Script web app (owned by the Drive account) hands out a short-lived Drive access token.
+    r = requests.get(G_ENDPOINT_URL, params={"k": G_ENDPOINT_KEY}, timeout=60)
     r.raise_for_status()
-    return r.json()["access_token"]
+    t = r.text.strip()
+    if t == "denied" or len(t) < 20:
+        raise RuntimeError("token endpoint refused")
+    return t
 
 
 def hdr():

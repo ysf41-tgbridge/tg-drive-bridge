@@ -22,6 +22,5 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          G_CLIENT_ID: ${{ secrets.G_CLIENT_ID }}
-          G_CLIENT_SECRET: ${{ secrets.G_CLIENT_SECRET }}
-          G_REFRESH_TOKEN: ${{ secrets.G_REFRESH_TOKEN }}
+          G_ENDPOINT_URL: ${{ secrets.G_ENDPOINT_URL }}
+          G_ENDPOINT_KEY: ${{ secrets.G_ENDPOINT_KEY }}
