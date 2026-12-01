@@ -203,22 +203,43 @@ def commons(query, n=10):
         lic = md.get("LicenseShortName",{}).get("value","")
         if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa)\.(png|jpe?g)$", p["title"], re.I): continue
         if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
-        cap = re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value","")) or p["title"][5:].rsplit(".",1)[0]
+        cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
         out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
                     "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": cap[:140]})
+    return out
+
+
+def wiki_images(query):
+    """Images used in the top English-Wikipedia articles for the topic (curated, English labels)."""
+    base = "https://en.wikipedia.org/w/api.php"
+    def api(**p):
+        p["format"] = "json"; return json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(p), headers=UA)))
+    out = []
+    for hit in api(action="query", list="search", srsearch=query, srlimit=2).get("query",{}).get("search",[]):
+        d = api(action="query", generator="images", titles=hit["title"], gimlimit=50, prop="imageinfo", iiprop="url|extmetadata|size|mime", iiurlwidth=1000)
+        for p in d.get("query",{}).get("pages",{}).values():
+            ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
+            if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
+            cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
+            out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": hit["title"],
+                        "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": cap[:140]})
     return out
 
 USED = set()
 def get_figure(state, query):
     def go():
-        c = [x for x in commons(query, 15)]
+        c = []
+        try: c += wiki_images(query)
+        except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
+        try: c += commons(query, 15)
+        except Exception as e: print("commons failed", str(e)[:80], file=sys.stderr)
         if not c: return None
         words = set(re.findall(r"[a-z]{4,}", query.lower()))
-        BAD = re.compile(r"photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph", re.I)
+        BAD = re.compile(r"cell carcinoma|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph", re.I)
         GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
         def score(x):
             t = x["title"] + " " + x["caption"]
-            return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) - (10 if BAD.search(t) else 0)
+            return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
         c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
         if not c: return None
         c.sort(key=lambda x: -score(x))
@@ -227,12 +248,12 @@ def get_figure(state, query):
         raw = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         return m
-    try: return cached(state, "fig3" + query, go)
+    try: return cached(state, "fig5" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f):
     if not f: return ""
-    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(f['caption'])}</div>"
+    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(html.unescape(f['caption']))}</div>"
             f"<div class=credit>{E(f['title'][5:])} | {E(f['author'])} | {E(f['license'])} | commons.wikimedia.org</div></div>")
 
 FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, lecture order) as JSON only:
@@ -240,10 +261,11 @@ FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, 
 
 def render_pictures(d, state):
     h = f"<div class=banner>{E(d['title'])}</div>"
-    n = 0
+    n = 0; seen = set()
     for i, t in enumerate(d["topics"], 1):
         f = get_figure(state, t["query"])
-        if not f: continue
+        if not f or f["title"] in seen: continue
+        seen.add(f["title"])
         n += 1; h += f"<div class=sec><b>{i:02d}</b>{E(t['heading'])}</div>" + fig_html(f)
     return page(d["title"], h), n
 
