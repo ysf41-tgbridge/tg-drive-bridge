@@ -8,18 +8,44 @@ on:
         required: false
       msg_id:
         required: false
+      resume:
+        required: false
+  schedule:
+    - cron: "17 8,11,14,20 * * *"   # resume paused transcriptions after the Gemini daily reset (08:00 UTC in winter)
+permissions:
+  contents: write
+concurrency:
+  group: bridge
+  cancel-in-progress: false
 jobs:
   pull:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: anything to do?
+        id: chk
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && ! ls queue/*.json >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-python@v5
+        if: steps.chk.outputs.skip != '1'
         with:
           python-version: "3.12"
           cache: pip
+      - name: system packages (ffmpeg, fonts)
+        if: steps.chk.outputs.skip != '1'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-noto-ui-core fonts-dejavu-core
       - run: pip install -r requirements.txt
+        if: steps.chk.outputs.skip != '1'
+      - name: restore transcription cache
+        if: steps.chk.outputs.skip != '1'
+        uses: actions/cache/restore@v4
+        with:
+          path: tstate
+          key: tstate-never-matches-${{ github.run_id }}
+          restore-keys: tstate-
       - name: run bridge (retry up to 3 times)
+        if: steps.chk.outputs.skip != '1'
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -27,7 +53,23 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           G_ENDPOINT_URL: ${{ secrets.G_ENDPOINT_URL }}
           G_ENDPOINT_KEY: ${{ secrets.G_ENDPOINT_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
           MSG_ID: ${{ github.event.client_payload.msg_id || github.event.inputs.msg_id }}
+          RESUME: ${{ (github.event_name == 'schedule' || github.event.inputs.resume == '1') && '1' || '' }}
         run: |
+          mkdir -p tstate
           for i in 1 2 3; do python bridge.py && exit 0; echo "attempt $i failed"; sleep 20; done; exit 1
+      - name: save transcription cache
+        if: always() && steps.chk.outputs.skip != '1'
+        uses: actions/cache/save@v4
+        with:
+          path: tstate
+          key: tstate-${{ github.run_id }}
+      - name: commit queue changes
+        if: always() && steps.chk.outputs.skip != '1'
+        run: |
+          git config user.name bridge; git config user.email bridge@users.noreply.github.com
+          git add -A queue 2>/dev/null || true
+          git diff --cached --quiet || { git commit -qm "transcribe queue update"; git push -q; }
