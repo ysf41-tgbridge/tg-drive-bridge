@@ -283,12 +283,12 @@ def dedupe_global(text):
             norm = re.sub(r"[^\w\s]", "", sn.lower()).split()
             if len(norm) >= 7:
                 key = " ".join(norm)
-                def _dup(k):
+                def _dup(k, pos0):
                     if abs(words_seen - pos0) <= 25: return False
                     if key == k or difflib.SequenceMatcher(None, key, k).ratio() >= 0.85: return True
                     a, b = set(key.split()), set(k.split())
                     return len(a & b) / max(1, min(len(a), len(b))) >= 0.7
-                dup = any(_dup(k) for k, pos0 in [(k, p) for k, p in seen[-400:]])
+                dup = any(_dup(k, p) for k, p in seen[-400:])
                 if dup: dropped += 1; words_seen += len(norm); continue
                 seen.append((key, words_seen))
             words_seen += len(norm); keep.append(sn)
