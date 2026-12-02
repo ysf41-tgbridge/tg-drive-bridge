@@ -945,7 +945,9 @@ def _cheap_filters(c, query):
         c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
-    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath", re.I)   # self-catheterization illustrations are realistic genital-subject depictions (Yusuf's standing rule)
+    c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
+    c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
+    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # self-catheterization/condom-catheter illustrations are realistic genital-subject depictions (Yusuf's standing rule)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
     c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis/bladder plates pass
     for x in c: x["_score"] = score(x)
@@ -976,7 +978,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig24" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig25" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
