@@ -825,6 +825,9 @@ def _vision_pick(pool, topic):
     if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
     try: d = json.loads(t)
     except Exception: return None, -1
+    def _dup(tt):
+        norm = re.sub(r"[^a-z0-9]", "", tt.lower())
+        return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
     best, bs = None, -1
     for sc in d.get("scores") or []:
         try: i = int(sc.get("i", 0)) - 1
@@ -832,7 +835,7 @@ def _vision_pick(pool, topic):
         if not (0 <= i < len(imgs)): continue
         if not sc.get("safe") or not sc.get("quality"): continue
         r = sc.get("relevance", 0) or 0
-        if r >= 3 and r > bs and imgs[i]["title"] not in USED:
+        if r >= 3 and r > bs and imgs[i]["title"] not in USED and not _dup(imgs[i]["title"]):
             best, bs = imgs[i], r
             if sc.get("caption"): imgs[i]["caption"] = sc["caption"]
     return best, 0 if best else -1
@@ -849,7 +852,11 @@ def _fig_pool(query, alt, article):
     if article:
         try: add(wiki_article_images(article))
         except Exception as e: print("article mine failed", article, str(e)[:60], file=sys.stderr)
-    for q in [query] + [a for a in (alt or []) if a and a != query]:
+    core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
+    core = re.sub(r"\s+", " ", core).strip()
+    levels = [query] + [a for a in (alt or []) if a and a != query]
+    if len(core) > 6: levels.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art
+    for q in levels:
         try: add(wiki_images(q))
         except Exception as e: print("wiki failed", str(e)[:60], file=sys.stderr)
         try: add(commons(q, 12))
@@ -882,6 +889,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
     def go():
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
+        print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
         try:
             m, _ = _vision_pick(pool, heading or query)
@@ -889,12 +897,13 @@ def get_figure(state, query, alt=(), heading="", article=None):
         except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr); m = None
         if not m:   # score fallback: top scorer with at least one query-word hit
             m = next((x for x in pool if x["_score"] >= 3 and x["title"] not in USED and set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())) & set(re.findall(r"[a-z]{4,}", query.lower()))), None)
+        print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
         if not m: return {}
         if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig18" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig19" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
