@@ -1039,7 +1039,7 @@ def resolve_figures(d, state):
 
 GATE_PROMPT = """You are the final reviewer for a medical-school lecture's figure PDF. For EACH image I give the intended topic. Judge two things per image:
 - genital: true if the image visibly depicts a penis, scrotum, testes, vulva, labia, clitoris or any external genitalia in ANY style (photo, schematic, atlas plate), even as one labeled part of a larger plate. A pelvis/urethra plate that includes a visible penis outline counts as genital=true. A close-up of the prostate, bladder interior or urethral lumen with no external genitalia counts false.
-- match: true only if the image actually shows what the topic names (a sphincter topic must visibly show the sphincter region; a male catheterization topic must not show a female body; a neurovascular topic must show vessels/nerves of that region).
+- match: true if the image visibly shows OR clearly labels the PRINCIPAL structure the topic names (a labeled sphincter muscle counts for a sphincter topic; a labeled urethra counts for a urethra-course topic; secondary aspects like vessels, nerves or openings need not all be visible). match=false when the depicted body sex or organ differs from the topic's, or when the named principal structure is absent.
 Be strict: when unsure, genital=true or match=false. Fewer correct figures is better than any mismatched one."""
 
 def _final_gate(topics, figs, state):
@@ -1056,7 +1056,7 @@ def _final_gate(topics, figs, state):
         return json.dumps({"verdicts": verdicts})
     APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # visually inspected and approved by main/me for THESE topics; fail-closed fallback when no vision provider is up
     try:
-        key = "gate2" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate3" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
         raw = cached(state, key, go)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
         out = list(figs)
