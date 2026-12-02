@@ -489,6 +489,21 @@ def dedupe_notes(d):
 FIGSEEN = set()
 def render_notes(d, meta, state=None):
     d = dedupe_notes(d)
+    checks = []
+    for s in d["sections"]:
+        for t in s["topics"]:
+            tb_, ca_ = [], []
+            for b in (t.get("bullets") or []):
+                if isinstance(b, dict):
+                    b["text"] = _strip_checks(b["text"], checks, t["heading"])
+                    b["children"] = [_strip_checks(c, checks, t["heading"]) for c in (b.get("children") or [])]
+                    tb_.append(b)
+                else: tb_.append(_strip_checks(b, checks, t["heading"]))
+            t["bullets"] = tb_
+            for c in (t.get("callouts") or []): c["text"] = _strip_checks(c["text"], checks, t["heading"])
+            tb = t.get("table")
+            if tb: tb["rows"] = [[_strip_checks(c, checks, tb.get("caption") or t["heading"]) for c in r] for r in tb["rows"]]
+    if d.get("summary"): d["summary"] = [_strip_checks(x, checks, "Quick summary") for x in d["summary"]]
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     for i, s in enumerate(d["sections"], 1):
         h += f"<div class=sec><b>{i:02d}</b>{E(s['heading'])}</div>"
@@ -507,32 +522,58 @@ def render_notes(d, meta, state=None):
             tb = t.get("table")
             if tb: h += f"<table><caption>{E(tb['caption'])}</caption><tr>" + "".join(f"<th>{E(c)}</th>" for c in tb["columns"]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c)}</td>" for c in r) + "</tr>" for r in tb["rows"]) + "</table>"
     if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
-    h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
+    if checks:
+        seen = set(); rows = []
+        for w, c in checks:
+            if (w, c) not in seen: seen.add((w, c)); rows.append((w, c))
+        h += "<div class=sec><b>!</b>Lecture vs textbook - points to review</div><table><tr><th>Where</th><th>Flag</th></tr>" + "".join(f"<tr><td>{E(w)}</td><td>{E(c)}</td></tr>" for w, c in rows) + "</table>"
     return page(d["title"], h)
 
-def short_html(x):
-    q = f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{E(x['q'])}</b><br>{E(x['a'])}"
+def short_html(x, i=0):
+    q = f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(x['q'])}</b><br>{E(CHK_RE.sub(' ', x['a']).strip())}"
     if x.get("doctor_quote"):
         q += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin-top:4px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
     return q + "</div>"
 
+CHK_RE = re.compile(r"\s*\[CHECK:\s*([^\]]*)\]\s*")
+def _strip_checks(s, bag, ctx):
+    if not isinstance(s, str): return s
+    def _rep(m):
+        bag.append((ctx, m.group(1).strip()))
+        return " "
+    return CHK_RE.sub(_rep, s).strip()
+
 def _shuffle_mcq(d):
     rng = random.Random()
-    for q in (d.get("mcq") or []):
-        ch, ans = q.get("choices", []), q.get("answer", "")
-        if len(ch) != 4 or ans not in "ABCD": continue
-        old_i = "ABCD".index(ans)
-        idx = list(range(4)); rng.shuffle(idx)
-        q["choices"] = [ch[i] for i in idx]
-        q["answer"] = "ABCD"[idx.index(old_i)]
+    qs = [q for q in (d.get("mcq") or []) if len(q.get("choices", [])) == 4 and q.get("answer", "") in "ABCD"]
+    if not qs: return d
+    best = None
+    for _ in range(400):
+        pos = [rng.randrange(4) for _ in qs]
+        cnt = [pos.count(i) for i in range(4)]
+        dev = max(cnt) - min(cnt)
+        run = mx = 1
+        for a, b in zip(pos, pos[1:]):
+            run = run + 1 if a == b else 1
+            mx = max(mx, run)
+        score = (mx, dev)
+        if best is None or score < best[0]: best = (score, pos)
+        if mx <= 2 and dev <= 2: break
+    for q, p in zip(qs, best[1]):
+        ch = q["choices"]; old_i = "ABCD".index(q["answer"])
+        others = [c for j, c in enumerate(ch) if j != old_i]
+        rng.shuffle(others)
+        it = iter(others)
+        q["choices"] = [ch[old_i] if k == p else next(it) for k in range(4)]
+        q["answer"] = "ABCD"[p]
     return d
 
 def render_questions(d, meta):
     d = _shuffle_mcq(d)
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
     for i, q in enumerate(d["mcq"], 1):
-        h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(q.get('why',''))}</div>"
-    h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x) for x in d["short"])
+        h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + f"<br><span class=ans>Answer: {E(q['answer'])}</span> {E(CHK_RE.sub(' ', q.get('why','')).strip())}</div>"
+    h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x, i) for i, x in enumerate(d["short"], 1))
     if d.get("hints"): h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x.get('time',''))}</span> {E(x.get('text',''))}</li>" for x in d["hints"]) + "</ul>"
     h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
     return page(d["title"], h)
