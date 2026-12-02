@@ -255,6 +255,8 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
 
 def clean(t):
     t = html.unescape(html.unescape(t))
+    t = re.sub(r"(?<![\[\d:])(\d{1,2}:\d{2}:\d{2})(?![\]\d])", r"[\1]", t)   # bare HH:MM:SS -> [HH:MM:SS] (mid-line stamps)
+    t = re.sub(r"(?<![\[\d:])(\d{1,2}:\d{2})(?![\]\d:])", r"[\1]", t)        # bare MM:SS -> [MM:SS]
     t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
     t = re.sub(r"(?im)^\s*(sure|certainly|okay|ok|here is|here's|here are|i hope|hope this|let me know|of course|absolutely)\b[^\n]*\n?", "", t)   # model chatter, anywhere in the chunk
     t = re.sub(r"(?m)^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n?", "", t)
@@ -612,13 +614,28 @@ def strip_unsupported_numbers(d, transcript):
     return d
 
 def verify_questions(d, transcript):
-    tnorm = _norm_ar(transcript)
+    import difflib
+    ttok = _norm_ar(transcript).split()
+    def match(snip):
+        st = _norm_ar(snip).split()
+        if not st: return 0.0
+        if " ".join(st) in " ".join(ttok): return 1.0
+        n, best = len(st), 0.0
+        sset = set(st)
+        for i in range(0, max(1, len(ttok) - n + 1)):
+            win = ttok[i:i + n]
+            if len(sset & set(win)) / n < 0.6: continue
+            r = difflib.SequenceMatcher(None, st, win).ratio()
+            if r > best: best = r
+            if best >= 0.98: break
+        return best
     kept, dropped = [], []
     for x in d.get("questions") or []:
         q = (x.get("doctor_quote") or "").strip()
         parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", q) if p.strip()]
-        if q and parts and all(_norm_ar(p) in tnorm for p in parts): kept.append(x)
-        else: dropped.append((x.get("id"), q[:60]))
+        scores = [match(p) for p in parts]
+        if q and parts and all(s >= 0.85 for s in scores): kept.append(x)
+        else: dropped.append((x.get("id"), [round(s, 2) for s in scores], q[:60]))
     if dropped: print("quote-gate dropped:", dropped, flush=True)
     d["questions"] = kept
     return d
@@ -754,9 +771,8 @@ def get_figure(state, query):
         # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
         c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
         c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        SENS = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|laid open", re.I)
-        DIAGRAM = re.compile(r"diagram|illustrat|drawing|schem|labell?ed|blausen|openstax|gray'?s|chart|sagittal|cross.?section|anatom", re.I)
-        c = [x for x in c if not (SENS.search(x["title"] + " " + x["caption"]) and not DIAGRAM.search(x["title"] + " " + x["caption"]))]   # schematic labelled plates OK (Flow-style); realistic/explicit genital imagery stays banned
+        HARD = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|laid open|vagina|vulva|clitor|labia", re.I)
+        c = [x for x in c if not HARD.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no genital-subject figures at all, diagram or not
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
@@ -861,19 +877,19 @@ def main():
         d = cached(state, "flow1audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
-        d = cached(state, "qflow1"+h, lambda: llm_json(Q_PROMPT, text))
+        d = cached(state, "qflow2"+h, lambda: llm_json(Q_PROMPT, text))
         return verify_questions(d, text)
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
                 lambda: get_questions(),
-                lambda: (cached(state, "figflow1"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: (cached(state, "figflow2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figflow1"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(cached(state, "figflow2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
