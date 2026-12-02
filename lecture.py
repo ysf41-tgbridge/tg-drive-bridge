@@ -1006,6 +1006,26 @@ def _cheap_filters(c, query):
     c.sort(key=lambda x: -x["_score"])
     return c
 
+CURATED = [   # hand-verified PD/trusted-source plates (NCI/SEER), injected per topic-regex after the text filters; the final visual gate still vets them
+    (r"overview|subdivision", ["File:Bladder and nearby organs (male).jpg", "File:Illu urinary system.svg"]),
+    (r"vestibule", ["File:Bladder and nearby organs (female).jpg"]),
+    (r"male urethral sphincter", ["File:Prostatic urethra.svg"]),
+]
+
+def curated_images(titles):
+    """fetch specific Commons files by exact title (hand-picked trusted-source plates)."""
+    if not titles: return []
+    u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
+    d = json.loads(http(urllib.request.Request(u, headers=UA)))
+    out = []
+    for p in d.get("query",{}).get("pages",{}).values():
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
+        if not ii.get("thumburl"): continue
+        cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
+        out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": md.get("LicenseShortName",{}).get("value",""),
+                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap), "vetted": "NCI", "curated": True})
+    return out
+
 def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn|penile|navicular|spongiosum", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style). penile-urethra/navicular topics get no figure: any accurate one is genital-subject; Gray1136 already covers the full course
     ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region","internal","external","superior","inferior","anterior","posterior","medial","lateral","superficial","major","minor","upper","lower"}
@@ -1013,12 +1033,21 @@ def get_figure(state, query, alt=(), heading="", article=None):
     need_c = 1   # one distinctive topic stem is enough to kill unrelated junk (brain/heart/embryo plates share zero); tighter thresholds starved good general plates
     PLATE = re.compile(r"gray ?\d{3,4}|blausen|openstax|haggstrom|servier", re.I)   # known plate-series naming: descriptive titles must anchor harder, plate numbers anchor via caption
     def _anchored(x):
+        if x.get("curated"): return True   # hand-picked for this topic regex; the visual gate still decides keep/drop
         to = len({w[:6] for w in re.findall(r"[a-z]{4,}", x["title"].lower())} & cw)
         co = len({w[:6] for w in re.findall(r"[a-z]{4,}", x["caption"].lower())} & cw)
         return to >= 1 or co >= 2 or (co >= 1 and bool(PLATE.search(x["title"] + " " + x.get("author", ""))))
     def go():   # deterministic only (Yusuf 20:36: no per-image AI vetting, fixed trusted sources, fast)
         print(f"fig topic '{heading}': article={article} q={query} alt={list(alt or [])}", flush=True)
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
+        for rx, titles in CURATED:
+            if re.search(rx, heading or query, re.I):
+                try:
+                    have = {x["title"] for x in pool}
+                    addc = [x for x in curated_images(titles) if x["title"] not in have]
+                    for x in addc: x["_score"] = 999   # hand-picked trusted plates outrank search junk; the gate still vets them
+                    pool = addc + pool
+                except Exception as e: print("curated failed", str(e)[:60], file=sys.stderr)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
         def _dup(tt):
@@ -1035,7 +1064,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig35" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig36" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
