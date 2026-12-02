@@ -78,6 +78,7 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
  "Quran verses and hadith get full Arabic diacritics (tashkeel) and the exact canonical wording; nothing else gets diacritics. "
  "Write English medical terms in lowercase (capitalise only proper nouns, eponyms, abbreviations and the first word of a sentence). Write all numbers with Western digits (0-9). Keep units as spoken. "
  "Keep every spoken filler, self-question and repetition exactly as said (قالك، يعني، ها؟، عند إيه؟ and similar); never smooth them out and never drop them. "
+ "Continuous lecturing runs about 130-160 spoken words per minute; if your transcript of this excerpt is much shorter than its length allows, you are summarizing - go back and transcribe every spoken word. "
  "Plain text only, no markdown, no HTML entities.")
 
 TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
@@ -210,7 +211,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                   "Continue verbatim from the exact next spoken word; do NOT repeat or re-transcribe those words.")
     vocab = load_vocab()
     if vocab: ptext += "\nGlossary (keep this exact spelling when these terms are said):\n" + "\n".join(vocab)
-    dur_s = duration(path); min_w = int(dur_s / 60 * float(os.environ.get("MIN_WPM", 55)))
+    dur_s = duration(path); min_w = int(dur_s / 60 * float(os.environ.get("MIN_WPM", 95)))
     ptext += (f"\nThis excerpt is {dur_s/60:.1f} minutes long. A complete transcript of continuous speech has roughly {int(dur_s/60*110)} words. "
               "Transcribe to the very end of the audio; do not stop early, do not summarise, do not skip any passage.")
     parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
@@ -305,10 +306,10 @@ def dedupe_global(text):
             if len(norm) >= 7:
                 key = " ".join(norm)
                 def _dup(k, pos0):
-                    if abs(words_seen - pos0) <= 25: return False
-                    if key == k or difflib.SequenceMatcher(None, key, k).ratio() >= 0.85: return True
-                    a, b = set(key.split()), set(k.split())
-                    return len(a & b) / max(1, min(len(a), len(b))) >= 0.7
+                    # echo-loop guard only: near-identical sentence within a short window. The lecturer's own recaps (minutes apart) are legitimate and stay (Flow keeps 100%).
+                    if abs(words_seen - pos0) > 150: return False
+                    if key == k: return True
+                    return difflib.SequenceMatcher(None, key, k).ratio() >= 0.92
                 dup = any(_dup(k, p) for k, p in seen[-400:])
                 if dup: dropped += 1; words_seen += len(norm); continue
                 seen.append((key, words_seen))
@@ -374,23 +375,42 @@ def build_transcript(src, out, state):
     seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
     raw = "\n\n".join(parts)
     print("STAGE 2 reconcile", flush=True)
-    text = cached(state, "transcript1-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))   # pin the reconciled transcript: notes/questions iterate on a stable text
-    for closer in ("والسلام عليكم", "سُبْحَانَكَ"):
-        i = text.rfind(closer)
-        if i > len(text) * 0.5:
-            j = text.find("\n", i)
-            text = text[: j if j > 0 else len(text)]
-            break
+    text = cached(state, "transcript2-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))   # pin the reconciled transcript: notes/questions iterate on a stable text
+    # keep 100% of the lecture including the closing prayer (Flow fidelity)
     return text, total, sorted(engines)
 
 # ---------- notes / questions ----------
-NOTES_PROMPT = """You are a medical-school study-notes writer. From the lecture transcript below produce STUDY NOTES IN ENGLISH (medical terms stay English) as JSON only.
-Schema: {"title":str,"sections":[{"heading":str,"topics":[{"heading":str,"bullets":[str|{"text":str,"children":[str]}],
-"callouts":[{"type":"MCQ POINT"|"IMPORTANT"|"WRITTEN EXAM","text":str}],"table":{"caption":str,"columns":[str],"rows":[[str]]}|null,"figure_query":str|null}]}],"summary":[str]}
-Rules: STRUCTURE FIRST: before writing, list the distinct SUBJECTS of the lecture (e.g. male urethra, female urethra, catheterization) and create exactly one top-level section per subject - never mix two subjects' facts in one section (if the lecturer compares subjects in one breath, put the comparison ONLY in the Quick comparison table, and give each subject's fact in its own section), and never leave a subject without its own section; inside a subject, every named part/subdivision gets its own topic whose heading is exactly the part's name (e.g. 'Prostatic part', 'Membranous part', 'Penile (spongy) part') - if the lecturer names N parts, the notes contain N part topics, no merging, no dropping; then COMPLETENESS:  every anatomical part, subdivision, opening, sphincter, muscle, nerve, artery, vein, lymph node group, length or number the lecturer names MUST appear in the notes, each in its correct section (if the lecturer describes 4 parts, all 4 get their own topic block, never drop one); strictly separate subjects (never put female-urethra facts under a male-urethra heading or vice versa); for EACH subject include explicit bullets for arterial supply, venous drainage, lymphatic drainage and nerve supply whenever the lecturer mentions them, naming which artery/nerve supplies which part; capture every exam caveat or trap the lecturer voices (e.g. 'in old MCQs another answer is accepted', 'do not confuse X with Y', alternative textbook naming) as a "WRITTEN EXAM" callout; figure_query = a short English search phrase for ONE well-known textbook-style diagram that illustrates the topic (e.g. 'male urethra anatomy diagram'), set it for at most one topic per section, else null; follow the lecturer's order; only facts said in the lecture (no invention); give EACH major subject its own top-level section (e.g. male urethra, female urethra) with a clear heading; callout type may also be "WRITTEN EXAM" for anything the lecturer said is a written/exam question or stressed repeatedly (use these generously, they are the high-yield points); mark low-yield items the lecturer said are not important with the bullet prefix "(low-yield) "; keep the lecturer's own terms and names of the department textbook; the LAST section must be a "Quick comparison" section with one table comparing the subjects (length, parts, function, sphincters, blood supply, lymphatics, clinical) and a one-line step-by-step "pathway" bullet; neuro/vascular supply and lymphatics get ONE combined table; every number/classification kept exactly; MCQ POINT = a testable fact; IMPORTANT = a warning or must-know; use a table for any comparison or classification; plain text, no HTML, no markdown. Capture every explicit distinction the lecturer draws (e.g. sphincter vs meatus) as its own bullet pair, and every reason or naming explanation he gives (e.g. why the department textbook lists the pre-prostatic part separately). NEGATIONS AND WARNINGS: every explicit lecturer negation or distinction warning (e.g. 'these muscles are like the levator ani BUT they are NOT the levator ani', 'do not confuse X with Y') MUST appear as an IMPORTANT callout - never drop one. ZERO ADDITIONS: never add an anatomical fact the lecturer did not state (no aspects, relations, locations, nerve supplies or arterial branches he did not name - e.g. never write 'on the ventral aspect of the penis', and never give a part a nerve supply he never discussed). HEDGE SETTLEMENT: when the lecturer weighs options and settles ('let us just say X'), write ONLY the settled version - never present the discarded option as a confirmed contribution. TEXTBOOK CONTRADICTIONS the lecturer points out (e.g. 'the book says 4 parts then counts 3') become a WRITTEN EXAM callout. PARTS TABLE: when a subject has multiple named parts, its section MUST include one table comparing the parts (part | length | location | caliber/dilation | openings/contents/sphincter). VERBATIM FIDELITY: write the lecturer's numbers, names and terms EXACTLY as he said them - never blend or average them with textbook values (if he said 5 cm, write 5 cm; the textbook range goes only into a [CHECK] note, never into the fact itself). NEVER silently replace the lecturer's term with the textbook term in the body text and then flag your own replacement - the body keeps HIS words, the correction lives only inside the [CHECK] flag. ZERO HALLUCINATION: never attribute a number, range or statement to the lecturer that is not verbatim in the transcript (never write 'the lecturer also mentions 3-4 cm' when he said only 5 cm - write his 5 cm and flag it [CHECK: textbook says 3-4 cm]). The FIRST section must be an 'Exam radar' section with three short bullet groups: Written-exam points, MCQ points, and Excluded-by-lecturer items. If the lecturer gives a part alternative names, keep them all in the topic heading or a bullet (e.g. 'Penile (spongy / bulbous) part'). If the lecturer says one system mirrors another (e.g. 'the venous drainage is exactly like the arterial'), write that explicitly as that subject's bullet - never drop it. When the lecturer ranks importance (e.g. 'this is not the important thing', 'focus on X'), record the ranking as a callout: type 'EXAM PRIORITY', text naming what is high-yield vs low-yield in his words. If the lecturer explicitly sets an item aside or excludes it (e.g. 'forget it for now', 'not our topic', 'let us just say X instead'), NEVER include it as a fact anywhere - at most one short 'Excluded by lecturer: ...' bullet naming what he excluded. Never repeat the same sentence or fact in two places: a fact lives in exactly ONE of (bullet, callout, table, summary); callouts are one line each in exam-trap wording. The "summary" array is the exam-night cheat sheet: 6-8 short bullets carrying the actual numbers and key facts (lengths, the narrowest and widest points, the lymphatic rule, the catheterization steps) - NEVER a meta-description of the notes (never 'Comprehensive study notes covering...'). When the lecturer NAMES a deferred or excluded topic as a fact or location (e.g. 'the membranous urethra lies in the deep perineal pouch, whose borders are not our topic'), keep one bullet stating the named fact itself and exclude only the deferred details - department MCQs may use the name. In every combined neuro/vascular/lymphatic table include a row for EVERY named part; if the lecturer groups one part with another (e.g. the pre-prostatic shares the prostatic supply), give it its own row reading 'as prostatic'. The Quick comparison section also gets a 'Narrowest vs dilated' mini-table (the narrow sites vs the dilated regions) and 2-4 short 'Memory hooks' bullets (e.g. 'Internal parts -> internal iliac | external parts -> inguinal')."""
-Q_PROMPT = """From the lecture transcript below write the IMPORTANT QUESTIONS the doctor stressed or hinted at, in English, as JSON only:
-{"title":str,"mcq":[{"q":str,"choices":[str,str,str,str],"answer":"A|B|C|D","why":str}],"short":[{"q":str,"a":str,"doctor_quote":str}],"hints":[{"topic":str,"text":str}]}
-For each short question, doctor_quote = the lecturer's exact spoken words (copied from the transcript, Arabic with English terms in place) where he stressed or hinted at it, or empty string; the quote must be ONE complete transcript sentence that actually supports the answer, cleaned of stutters - never an arbitrary fragment that merely mentions the topic, and it must be ON THE SAME SUBJECT as the question (an arterial-supply question never quotes a lymphatic-drainage sentence; if none fits, empty string). Only from the lecture. Start every MCQ stem with [Recall] or [Clinical Case]; [Clinical Case] is reserved for stems with an actual patient scenario (a person, presentation or finding) - a rephrased fact question is [Recall]. RULES: (a) never two questions on the same fact; (b) every point the lecturer called written/exam/important gets at least one question; (c) never ask about something the lecturer did not state (no 'function of X' if he gave none); (d) the four choices must be mutually exclusive, exactly one correct, and the question wording exact on superlatives (say 'narrowest segment' or 'least dilatable' when that is what he meant); (e) put the correct choice in any position (choices get shuffled later by code); (f) use the lecturer's terms and the department textbook's naming consistently; (g) at least 30% of the MCQs must be clinical/application vignettes (e.g. catheterization injury, infection, nerve lesion) built only from facts the lecturer said - any scenario he never mentioned (e.g. a pelvic-fracture or straddle-injury case) must start its stem with '[Clinical Bonus - خارج المحاضرة]'; (h) distractors must be plausible, from the SAME anatomical category as the answer, and REAL anatomical structures only - never invent a nonexistent term (e.g. 'inferior vesical nerve' does not exist); (h1) never two questions testing the same learning objective (e.g. only ONE question on the external sphincter's nerve); no question's stem, choices or explanation may reveal or hint at another question's answer; at least 40% of MCQs must be clinical vignettes; (h2) COVERAGE: every distinct topic of the notes gets at least one question - include the blood supply of EACH named part (e.g. the bulbourethral artery), the female urethra's arterial/venous/lymphatic/nerve supply (a female-arterial-supply MCQ and a female-lymphatics MCQ are REQUIRED), the internal urethral sphincter's innervation, and at least one question on the function comparison (passage for urine and semen vs urine only); (i) short questions must target comparisons, exam traps and 'why/how' reasoning (e.g. sphincter vs meatus, why catheterization needs traction), not rephrase the MCQs; (j) every IMPORTANT, WRITTEN EXAM and MCQ POINT callout in the reviewed notes gets at least one MCQ (distinction warnings like 'X is NOT Y', the named narrow sites, key duct openings, historical exam notes); (k) no two choices of an MCQ may be clinically or anatomically correct - replace any second defensible choice with a clearly wrong one; (l) when the correct answer rests on a lecturer claim the notes flag with [CHECK], start the stem with 'According to the lecture...' and keep the flag in 'why'; (m) never name a plexus when the question asks for a nerve; (n) never build a question on content the lecturer explicitly excluded or deferred to another course (e.g. erection mechanics he postponed); (o) never make a number or claim the notes flag with [CHECK] the unqualified correct answer of an MCQ - either avoid that question or start the stem 'According to the lecture...' and keep the flag in 'why'; (p) distractors must be anatomically plausible for the SAME SEX and region as the patient in the question (never uterine or vaginal arteries for a male patient, never glans penis in a female question), not absurd or comedic (never 'long, coiled urethra', cardiac muscle, axillary nodes or 'rotating the penis 180 degrees' style filler), and never an 'X only' option built on a structure the lecture never named (e.g. 'Prostatic utricle only'); (q) guaranteed MCQs for the high-yield set: the lymphatic-drainage priority (internal iliac primary vs obturator secondary) and any historical exam note the lecturer mentions - an old MCQ named after a doctor (fired: the Dr Atef old-MCQ note about the membranous part's arterial supply MUST produce an MCQ every time, never drop it). The Dr Atef MCQ must test the PARENT-VESSEL controversy exactly as he framed it (department book: internal pudendal via the bulbourethral artery vs his old MCQs accepting internal iliac) - never reduce it to naming the artery itself (fired: an MCQ asked which artery supplies the membranous part and lost the exam point). 15-25 MCQs, 8-12 short questions, and 'hints' (REQUIRED, at least 4 items, never empty: each time the lecturer said this is important / will come in the exam / written question, naming the TOPIC or SECTION where he stressed it (never a timestamp - transcript timestamps are unreliable)) = places where the lecturer said it is important / in the exam. When an answer depends on a classification scheme, name the scheme in the stem (e.g. 'According to the 4-part classification...'). Count the clinical vignettes: at least 8 of every 20 MCQs must be vignettes; convert recall questions into vignettes when short. ZERO OVERLAP: no short question may test a fact that any MCQ already tests. Plain text only."""
+NOTES_PROMPT = '''You are a senior medical editor creating clean, high-yield study notes strictly from an Egyptian-Arabic lecture transcript.
+Output language: English (medical exam style, like Egyptian medical school exams); medical terms stay English.
+
+HARD FIDELITY RULES:
+- The transcript is your ONLY source of truth. Do NOT add facts, numbers, nerve roots, anatomical details or clinical correlations the lecturer did not explicitly state - even if they exist in Gray's or Moore.
+- NEVER insert textbook corrections, disclaimers, [CHECK] flags or footnotes of any kind. Report the lecturer's exact figures and statements faithfully, exactly as he said them.
+- Deduplicate repetitions: if the lecturer teaches the same topic 2-3 times (explanation, recap, book read-through), synthesize it ONCE into the cleanest, most complete bullet.
+- Omit prayers, administrative chatter, jokes, and topics the lecturer explicitly deferred to another semester or course - just leave them out, with no "excluded" section.
+- Keep every exam emphasis cue he voices (he called it a written question / MCQ / important / focus on this) as a callout.
+- Concise and scannable: about 35-45 words per minute of lecture.
+
+Output strict JSON only:
+{"title": str,
+ "chapters": [{"number": "01", "title": str,
+   "sections": [{"pill_title": str,
+     "subsections": [{"heading": str,
+       "bullets": [{"text": str, "source_ts": "MM:SS"}],
+       "table": {"headers": [str], "rows": [[str]]} | null,
+       "callouts": [{"type": "mcq_point" | "important", "items": [str], "source_ts": "MM:SS"}]}]}]}]}
+Structure rules: one chapter per major subject (e.g. male urethra, female urethra); every named part/subdivision gets its own subsection whose heading is exactly the part's name; for each subject cover arterial supply, venous drainage, lymphatic drainage and nerve supply whenever the lecturer mentions them; at most 1-2 comparison tables in the whole document; 4-8 callouts total, only for points the lecturer explicitly stressed; source_ts = the transcript timestamp where the fact is said; plain text only, no HTML, no markdown.'''
+
+Q_PROMPT = '''You are extracting ONLY the high-yield exam questions that the lecturer explicitly emphasized in this Egyptian-Arabic medical lecture transcript.
+Output language for questions and answers: English (medical exam style). doctor_quote: exact verbatim Egyptian Arabic copied from the transcript.
+
+RULES:
+1. Extract ONLY 4 to 8 questions where the lecturer gave an explicit emphasis cue (he said an exam cue like "written question", "very important point", "the most important for me", "pay attention", "focus on", or stressed the point repeatedly). Do NOT invent extra questions, MCQs or clinical vignettes he did not discuss.
+2. Answer strictly with facts the lecturer stated - no external textbook additions or corrections, no flags, no disclaimers.
+3. For every question, doctor_quote = an EXACT contiguous substring of the transcript (or 2-3 verbatim snippets joined by " ... ") proving the lecturer emphasized this point. Never paraphrase or clean up the quote.
+
+Output strict JSON only:
+{"title": str, "questions": [{"id": "Q1", "question": str, "answer_heading": str, "answer_bullets": [str], "doctor_quote": str, "source_ts": "MM:SS"}]}'''
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
 if KEY3: GEM_TEXT = GEM_TEXT + ["gemini-3-flash-preview@3", "gemini-3.5-flash@3"]
@@ -481,6 +501,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0;break-inside:avoid}th{bac
 .ar{direction:rtl;text-align:right;font-family:'Noto Naskh Arabic','Noto Sans Arabic','Noto Sans',serif;font-size:12.5pt;line-height:2}
 .ts{direction:ltr;display:inline-block;background:#0f766e;color:#fff;border-radius:10px;padding:0 8px;font-size:8.5pt;margin:0 0 3px;font-family:'DejaVu Sans',sans-serif}
 p.seg{margin:6px 0 12px;break-inside:avoid}.en{direction:ltr;unicode-bidi:isolate;font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:10.5pt}
+.subh{color:#0f766e;font-style:italic;font-weight:700;text-decoration:underline;margin:8px 0 3px;break-after:avoid}
 .fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm;border:1px solid #cde}.cap{font-size:9.5pt;color:#333}.credit{font-size:7pt;color:#777}.meta{color:#555;font-size:9pt;margin-bottom:10px}.q{margin:8px 0;break-inside:avoid}.ans{color:#0f766e;font-weight:700}.chk{display:inline-block;background:#eef2ff;border:1px solid #818cf8;color:#3730a3;border-radius:6px;padding:0 6px;font-size:9pt}"""
 
 def page(title, body, rtl=False):
@@ -528,149 +549,110 @@ def dedupe_notes(d):
 
 FIGSEEN = set()
 def render_notes(d, meta, state=None):
-    d = dedupe_notes(d)
-    checks = []
-    for s in d["sections"]:
-        for t in s["topics"]:
-            tb_, ca_ = [], []
-            for b in (t.get("bullets") or []):
-                if isinstance(b, dict):
-                    b["text"] = _strip_checks(b["text"], checks, t["heading"])
-                    b["children"] = [_strip_checks(c, checks, t["heading"]) for c in (b.get("children") or [])]
-                    tb_.append(b)
-                else: tb_.append(_strip_checks(b, checks, t["heading"]))
-            t["bullets"] = tb_
-            for c in (t.get("callouts") or []): c["text"] = _strip_checks(c["text"], checks, t["heading"])
-            tb = t.get("table")
-            if tb: tb["rows"] = [[_strip_checks(c, checks, tb.get("caption") or t["heading"]) for c in r] for r in tb["rows"]]
-    if d.get("summary"): d["summary"] = [_strip_checks(x, checks, "Quick summary") for x in d["summary"]]
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
-    for i, s in enumerate(d["sections"], 1):
-        h += f"<div class=sec><b>{i:02d}</b>{E(s['heading'])}</div>"
-        for t in s["topics"]:
-            h += f"<div class=topic>{E(t['heading'])}</div><ul>"
-            for b in (t.get("bullets") or []):
-                if isinstance(b, dict): h += f"<li>{E(b['text'])}<ul>" + "".join(f"<li>{E(c)}</li>" for c in (b.get('children') or [])) + "</ul></li>"
-                else: h += f"<li>{E(b)}</li>"
-            h += "</ul>"
-            for c in (t.get("callouts") or []):
-                cls = "mcq" if c["type"].startswith("MCQ") else ("wr" if c["type"].startswith("WRITTEN") else "imp")
-                h += f"<div class='box {cls}'><h6>{E(c['type'])}</h6>{E(c['text'])}</div>"
-            if state is not None and t.get("figure_query"):
-                f = get_figure(state, t["figure_query"])
-                if f and f["title"] not in FIGSEEN: FIGSEEN.add(f["title"]); h += fig_html(f)
-            tb = t.get("table")
-            if tb: h += f"<table><caption>{E(tb['caption'])}</caption><tr>" + "".join(f"<th>{E(c)}</th>" for c in tb["columns"]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c)}</td>" for c in r) + "</tr>" for r in tb["rows"]) + "</table>"
-    if d.get("summary"): h += "<div class=sec><b>★</b>Quick summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["summary"]) + "</ul>"
-    if checks:
-        keep, remap = [], {}
-        for i, (w, c) in enumerate(checks, 1):
-            if re.search(r"\[%d\][^0-9]" % i, h) or h.endswith("[%d]" % i):
-                remap[i] = len(keep) + 1; keep.append((w, c))
-        if len(keep) != len(checks):
-            print("orphan flags dropped:", [i for i in range(1, len(checks)+1) if i not in remap], flush=True)
-            h = re.sub(r"\[(\d{1,2})\]", lambda m: ("[%d]" % remap[int(m.group(1))]) if int(m.group(1)) in remap else "", h)
-            checks = keep
-    if checks:
-        h += "<div class=sec><b>!</b>Lecture vs textbook - points to review</div><table><tr><th>#</th><th>Where</th><th>Flag</th></tr>" + "".join(f"<tr><td>{i}</td><td>{E(w)}</td><td>{E(c)}</td></tr>" for i, (w, c) in enumerate(checks, 1)) + "</table>"
-    h = re.sub(r"\[(\d{1,2})\]", r"<span class=chk>[\1]</span>", h)
+    cheat = []
+    for ch in d.get("chapters") or []:
+        h += f"<div class=sec><b>{E(str(ch.get('number','')))}</b>{E(ch.get('title',''))}</div>"
+        for s in ch.get("sections") or []:
+            if s.get("pill_title"): h += f"<div class=topic>{E(s['pill_title'])}</div>"
+            for t in s.get("subsections") or []:
+                if t.get("heading"): h += f"<div class=subh>&#10070; {E(t['heading'])}</div>"
+                h += "<ul>" + "".join(f"<li>{E(b['text'] if isinstance(b, dict) else b)}</li>" for b in (t.get("bullets") or [])) + "</ul>"
+                for c in t.get("callouts") or []:
+                    cls = "mcq" if str(c.get("type", "")).startswith("mcq") else "imp"
+                    label = "MCQ POINT" if cls == "mcq" else "IMPORTANT"
+                    for it in (c.get("items") or ([c.get("text")] if c.get("text") else [])):
+                        if not it: continue
+                        cheat.append((cls, label, it))
+                        h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
+                tb = t.get("table")
+                if tb: h += "<table><tr>" + "".join(f"<th>{E(c0)}</th>" for c0 in (tb.get("headers") or tb.get("columns") or [])) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c0)}</td>" for c0 in r) + "</tr>" for r in (tb.get("rows") or [])) + "</table>"
+    if cheat:   # Flow-style final page: aggregates the callouts, zero new prose
+        h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Important Notes</div>"
+        for cls, label, it in cheat: h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
     return page(d["title"], h)
-
-def short_html(x, i=0):
-    q = f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(x['q'])}</b><br>{_keep_checks(_inject_missing_notes(x['a']))}"
-    if x.get("doctor_quote"):
-        q += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin-top:4px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
-    return q + "</div>"
-
-CHK_RE = re.compile(r"\s*\[CHECK:\s*([^\]]*)\]\s*")
-def _keep_checks(s):
-    """render [CHECK: ...] as a visible textbook note instead of stripping it"""
-    parts = CHK_RE.split(str(s))
-    out = E(parts[0])
-    for k in range(1, len(parts) - 1, 2):
-        note = parts[k].strip()
-        if re.fullmatch(r"(?i)(textbook|written|exam|note|notes|lecture|vs|and|or|the|of|s|[ .\-])+", note):
-            out += E(parts[k + 1])  # drop placeholder notes that carry no actual correction
-            continue
-        out += " <span class=chk>[Textbook note: " + E(note) + "]</span>" + E(parts[k + 1])
-    return out.strip()
-def _strip_checks(s, bag, ctx):
-    if not isinstance(s, str): return s
-    def _rep(m):
-        flag = m.group(1).strip()
-        def _normf(x): return re.sub(r"^(textbook says|references say)\s+", "", x.lower()).strip(" .")
-        for i, (w, f) in enumerate(bag):
-            if _normf(f) == _normf(flag): return " [" + str(i + 1) + "] "
-        bag.append((ctx, flag))
-        return " [" + str(len(bag)) + "] "
-    return CHK_RE.sub(_rep, s).strip()
-
-
-MISSING_NOTE_RULES = [
-    (r"(?i)bulbourethral", "artery of the bulb", "textbook standard name is the artery of the bulb of the penis"),
-    (r"(?i)prostatic[^.]*inferior vesical|inferior vesical[^.]*prostatic", "middle rectal", "textbook states the prostatic urethra is supplied by both the inferior vesical AND middle rectal arteries"),
-    (r"(?i)(internal pudendal).*(penile|spongy)|(penile|spongy).*(internal pudendal)", "urethral artery", "textbook says the penile urethra is supplied by branches of the internal pudendal: the urethral artery, the artery of the bulb, and the dorsal artery of the penis"),
-    (r"(?i)(inguinal).*(spongy|penile|external part)|(spongy|penile|external part).*(inguinal)", "deep inguinal", "textbook says the spongy urethra drains mainly to the deep inguinal nodes; the superficial inguinal nodes are for the penile skin"),
-    (r"(?i)(perineal membrane).*(pelvic floor|floor of the pelvis)|(pelvic floor|floor of the pelvis).*(perineal membrane)", "levator ani", "textbook says the membranous urethra pierces the perineal membrane only, NOT the pelvic floor/levator ani"),
-    (r"(?i)(?<!pre-)prostatic[^.]*?(?<![\d.])(?:4|5) ?cm\b|(?<![\d.])(?:4|5) ?cm\b[^.]*?(?<!pre-)prostatic", "3-4 cm", "textbook says the prostatic part is 3-4 cm long"),
-    (r"(?i)T10-?L2", "T11-L2", "textbook says T11-L2"),
-    (r"(?i)(traction|pulled|pulling|lift\w*|attract\w*)[^.]*(straighten|straight)|(straighten\w*)[^.]*(curve|urethra)|straight (pathway|line|urethra)", "prepubic", "textbook says traction straightens ONLY the anterior/prepubic curve; the fixed infrapubic curve remains, so the urethra retains a J-shape"),
-    (r"(?i)membranous[^.]*narrowest|narrowest[^.]*membranous", "external urethral meatus", "textbook says the external urethral meatus is the narrowest point of the entire urethra"),
-]
-def _fix_asr_slip(s):
-    if not isinstance(s, str):
-        return s
-    s = re.sub(r"(?i)attract the penis forward(,? and upward)?", "pull the penis forward and upward", s)
-    s = re.sub(r"(?i)attracted forward", "pulled forward and upward", s)
-    return s
-
-def _inject_missing_notes(s):
-    """append the mandatory [CHECK] note when an answer asserts a flagged claim without its note"""
-    if not isinstance(s, str) or not s.strip():
-        return s
-    s = _fix_asr_slip(s)
-    for pat, marker, note in MISSING_NOTE_RULES:
-        if re.search(pat, s) and marker.lower() not in s.lower():
-            s = s.rstrip() + " [CHECK: " + note + "]"
-    return s
-
-def _shuffle_mcq(d):
-    rng = random.Random()
-    qs = [q for q in (d.get("mcq") or []) if len(q.get("choices", [])) == 4 and q.get("answer", "") in "ABCD"]
-    if not qs: return d
-    best = None
-    for _ in range(400):
-        pos = [rng.randrange(4) for _ in qs]
-        cnt = [pos.count(i) for i in range(4)]
-        dev = max(cnt) - min(cnt)
-        run = mx = 1
-        for a, b in zip(pos, pos[1:]):
-            run = run + 1 if a == b else 1
-            mx = max(mx, run)
-        score = (mx, dev)
-        if best is None or score < best[0]: best = (score, pos)
-        if mx <= 2 and dev <= 2: break
-    for q, p in zip(qs, best[1]):
-        ch = q["choices"]; old_i = "ABCD".index(q["answer"])
-        others = [c for j, c in enumerate(ch) if j != old_i]
-        rng.shuffle(others)
-        it = iter(others)
-        q["choices"] = [ch[old_i] if k == p else next(it) for k in range(4)]
-        q["answer"] = "ABCD"[p]
-    return d
 
 def render_questions(d, meta):
-    d = _shuffle_mcq(d)
-    h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
-    for i, q in enumerate(d["mcq"], 1):
-        q["q"] = _fix_asr_slip(q.get("q", ""))
-        q["choices"] = [_fix_asr_slip(c) for c in q.get("choices", [])]
-        h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + "</div>"
-    h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x, i) for i, x in enumerate(d["short"], 1))
-    if d.get("hints"): h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x.get('topic') or x.get('time',''))}</span> {E(x.get('text',''))}</li>" for x in d["hints"]) + "</ul>"
-    h += "<div style='break-before:page'></div><div class=sec><b>&#10003;</b>MCQ answer key</div><ol>" + "".join(f"<li><b>{E(q['answer'])}</b> - {_keep_checks(_inject_missing_notes(q.get('why','').strip()))}</li>" for q in d["mcq"]) + "</ol>"
-    h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
+    h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>&#9733;</b>Important Exam Questions</div>"
+    for i, x in enumerate(d.get("questions") or [], 1):
+        h += f"<div class=q><span class=ts>{E(x.get('id') or ('Q%d' % i))}</span> <b>{E(x['question'])}</b></div>"
+        if x.get("answer_heading"): h += f"<div class=ans style='text-decoration:underline;margin:2px 0'>{E(x['answer_heading'])}</div>"
+        h += "<ul>" + "".join(f"<li>{E(b)}</li>" for b in (x.get("answer_bullets") or [])) + "</ul>"
+        if x.get("doctor_quote"):
+            h += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin:2px 0 12px;background:#f4faf9;border-radius:6px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
     return page(d["title"], h)
+
+# ---------- anti-hallucination gates (Flow consult) ----------
+def _norm_ar(s):
+    s = re.sub(r"[\u064B-\u0652\u0670]", "", str(s))
+    for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")): s = s.replace(a, b)
+    s = re.sub(r"[^\w\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+NUMRE = re.compile(r"\d+(?:\.\d+)?")
+def strip_unsupported_numbers(d, transcript):
+    tn = set(NUMRE.findall(re.sub(r"\[\d+:\d+(?::\d+)?\]", " ", transcript)))   # timestamps excluded
+    dropped = []
+    def ok(s):
+        extra = set(NUMRE.findall(str(s))) - tn
+        if extra: dropped.append((sorted(extra)[:4], str(s)[:70])); return False
+        return True
+    for ch in d.get("chapters") or []:
+        for s in ch.get("sections") or []:
+            for t in s.get("subsections") or []:
+                t["bullets"] = [b for b in (t.get("bullets") or []) if ok(b["text"] if isinstance(b, dict) else b)]
+                co = []
+                for c in t.get("callouts") or []:
+                    c["items"] = [i for i in (c.get("items") or []) if ok(i)]
+                    if c["items"]: co.append(c)
+                t["callouts"] = co
+                tb = t.get("table")
+                if tb: tb["rows"] = [r for r in (tb.get("rows") or []) if all(ok(c0) for c0 in r)]
+    if dropped: print("number-gate dropped:", dropped[:8], flush=True)
+    return d
+
+def verify_questions(d, transcript):
+    tnorm = _norm_ar(transcript)
+    kept, dropped = [], []
+    for x in d.get("questions") or []:
+        q = (x.get("doctor_quote") or "").strip()
+        parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", q) if p.strip()]
+        if q and parts and all(_norm_ar(p) in tnorm for p in parts): kept.append(x)
+        else: dropped.append((x.get("id"), q[:60]))
+    if dropped: print("quote-gate dropped:", dropped, flush=True)
+    d["questions"] = kept
+    return d
+
+AUDIT_PROMPT = "You verify student notes against a lecture transcript. For each numbered statement below decide SUPPORTED (every claim is explicitly stated in the transcript) or UNSUPPORTED (it adds a fact, number or correction the lecturer did not say). Answer as strict JSON only: {\"unsupported\": [statement numbers]}"
+def audit_notes(d, transcript):
+    flat = []
+    for ch in d.get("chapters") or []:
+        for s in ch.get("sections") or []:
+            for t in s.get("subsections") or []:
+                for b in t.get("bullets") or []: flat.append(b["text"] if isinstance(b, dict) else b)
+                for c in t.get("callouts") or []: flat.extend(c.get("items") or [])
+    if not flat: return d
+    body = "STATEMENTS:\n" + "\n".join(f"{i+1}. {x}" for i, x in enumerate(flat)) + "\n\nTRANSCRIPT:\n" + transcript
+    try:
+        j = llm_json(AUDIT_PROMPT, body)
+        bad = set()
+        for i in (j.get("unsupported") or []):
+            try:
+                i = int(i)
+                if 1 <= i <= len(flat): bad.add(i)
+            except Exception: pass
+        if len(bad) > len(flat) * 0.3:
+            print("audit misfire (would drop", len(bad), "of", len(flat), ") - keeping notes", flush=True); return d
+        if bad:
+            print("audit dropped statements:", sorted(bad), [flat[i-1][:60] for i in sorted(bad)][:5], flush=True)
+            kill = {flat[i - 1] for i in bad}
+            for ch in d.get("chapters") or []:
+                for s in ch.get("sections") or []:
+                    for t in s.get("subsections") or []:
+                        t["bullets"] = [b for b in (t.get("bullets") or []) if (b["text"] if isinstance(b, dict) else b) not in kill]
+                        for c in t.get("callouts") or []: c["items"] = [i2 for i2 in (c.get("items") or []) if i2 not in kill]
+    except Exception as e: print("audit skipped", str(e)[:100], file=sys.stderr)
+    return d
 
 def render_verbatim(text, title, meta):
     h = f"<div class=banner>{E(title)}</div><div class=meta>{E(meta)}</div>"   # no forced page break after the title: no blank first page
@@ -748,7 +730,7 @@ def wiki_images(query):
 
 USED = set()
 def get_figure(state, query):
-    if re.search(r"penis|penile|glans|foreskin|scrot|testi|genital|phallus|erect|sperm|semen|vas deferens|spongios|cavernos|male urethra|urethra|prostat|reproductive|ejaculat|catheter|epididym|bulbo", query, re.I): return None   # standing rule (Yusuf): no figures of male genital/urethral anatomy at all
+    if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
     def go():
         c = []
         try: c += wiki_images(query)
@@ -772,7 +754,9 @@ def get_figure(state, query):
         # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
         c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
         c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        c = [x for x in c if not re.search(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|male urethra|laid open|urethra", x["title"] + " " + x["caption"], re.I)]   # standing rule: never any penis/genital figure
+        SENS = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|laid open", re.I)
+        DIAGRAM = re.compile(r"diagram|illustrat|drawing|schem|labell?ed|blausen|openstax|gray'?s|chart|sagittal|cross.?section|anatom", re.I)
+        c = [x for x in c if not (SENS.search(x["title"] + " " + x["caption"]) and not DIAGRAM.search(x["title"] + " " + x["caption"]))]   # schematic labelled plates OK (Flow-style); realistic/explicit genital imagery stays banned
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
@@ -867,29 +851,29 @@ def main():
         text = open(a.transcript, encoding="utf-8").read(); total = duration(a.audio) if os.path.exists(a.audio) else 1440; engines = ["gemini native (earlier run)"]
     else: text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
-    meta = f"Duration {int(total)//60} min"
+    wcount = len(text.split())
+    meta = f"Duration {int(total)//60}:{int(total)%60:02d} • {wcount} words"
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     def get_notes():
-        d = cached(state, "notes27"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text))
-        d = json.loads(_fix_asr_slip(json.dumps(d, ensure_ascii=False)))
-        probs = validate_notes(d, text)
-        if probs:
-            print("notes repair:", "; ".join(probs)[:200], flush=True)
-            d = cached(state, "notes27fix"+h, lambda: review(REVIEW_NOTES + "\n\nKNOWN STRUCTURAL PROBLEMS IN THIS DRAFT - fix every one of them:\n- " + "\n- ".join(probs), "NOTES", d, text))
-            d = json.loads(_fix_asr_slip(json.dumps(d, ensure_ascii=False)))
+        d = cached(state, "flow1"+h, lambda: llm_json(NOTES_PROMPT, text))
+        d = strip_unsupported_numbers(d, text)
+        d = cached(state, "flow1audit"+h, lambda: audit_notes(d, text))
         return d
+    def get_questions():
+        d = cached(state, "qflow1"+h, lambda: llm_json(Q_PROMPT, text))
+        return verify_questions(d, text)
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
-                lambda: cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False), GROQ_TEXT[1]), text, get_notes())),
-                lambda: (cached(state, "figs3"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: get_questions(),
+                lambda: (cached(state, "figflow1"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False)), text, get_notes())), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figs3"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(cached(state, "figflow1"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
