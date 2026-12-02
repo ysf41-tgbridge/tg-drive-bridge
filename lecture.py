@@ -922,14 +922,17 @@ def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
     ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
     cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or query).lower())} - ANCHOR_GEN
-    need_c = 1 if len(cw) <= 2 else (len(cw) + 1) // 2
+    need_c = 1   # one distinctive topic stem is enough to kill unrelated junk (brain/heart/embryo plates share zero); tighter thresholds starved good general plates
     def _anchored(x):
         return len({w[:6] for w in re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())} & cw) >= need_c
     def go():   # deterministic only (Yusuf 20:36: no per-image AI vetting, fixed trusted sources, fast)
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
-        ok = [x for x in pool if x["title"] not in USED and _anchored(x)]
+        def _dup(tt):
+            norm = re.sub(r"[^a-z0-9]", "", tt.lower())
+            return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
+        ok = [x for x in pool if x["title"] not in USED and not _dup(x["title"]) and _anchored(x)]
         TR = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray|henry vandyke carter", re.I)
         trusted = [x for x in ok if TR.search(x["title"] + " " + x["caption"] + " " + x.get("author", ""))]
         m = (trusted or ok or [None])[0]
@@ -939,7 +942,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig22" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig23" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
