@@ -426,9 +426,9 @@ REVIEW_NOTES = """You are a senior medical educator checking student notes writt
 Return the corrected notes as JSON in EXACTLY the same schema. Rules:
 1. Keep everything the lecturer said, in the lecturer's order. Never delete a testable fact the lecturer said.
 2. Every fact must be supported by the transcript. Remove or fix anything invented, and fix numbers that differ from the transcript.
-3. REFERENCE AUDIT - check EVERY one of these five categories item by item against standard textbooks (Gray's, Moore, Netter, Guyton, Robbins), never skip a category: (1) every number, length and count; (2) every spinal-cord level and nerve-type attribution (e.g. the sympathetic supply of the internal urethral sphincter is T11-L2, so a lecturer's 'T10-L2' gets flagged); (3) every artery name and its parent vessel (e.g. 'bulbourethral artery' is the artery of the bulb of the penis); (4) every lymphatic drainage target (e.g. the spongy urethra drains mainly to deep inguinal nodes); (5) every superlative (widest/narrowest/longest/only/most - e.g. the narrowest point of the whole urethra is the external meatus, so 'narrowest of the entire urethra' about the membranous part gets flagged); plus every PHYSIOLOGY MECHANISM (e.g. erection is arterial vasodilation with venous occlusion, never 'venodilation') and every classification direction (e.g. modern references divide the male urethra into 4 parts; 3 is the older scheme). If the lecturer's statement conflicts with them, KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
+3. REFERENCE AUDIT - check EVERY one of these five categories item by item against standard textbooks (Gray's, Moore, Netter, Guyton, Robbins), never skip a category: (1) every number, length and count; (2) every spinal-cord level and nerve-type attribution (e.g. the sympathetic supply of the internal urethral sphincter is T11-L2, so a lecturer's 'T10-L2' gets flagged); (3) every artery name and its parent vessel (e.g. 'bulbourethral artery' is the artery of the bulb of the penis); (4) every lymphatic drainage target (e.g. the spongy urethra drains mainly to deep inguinal nodes); (5) every superlative (widest/narrowest/longest/only/most - e.g. the narrowest point of the whole urethra is the external meatus, so 'narrowest of the entire urethra' about the membranous part gets flagged); plus every PHYSIOLOGY MECHANISM (e.g. erection is arterial vasodilation with venous occlusion, never 'venodilation') and every classification direction (e.g. modern references divide the male urethra into 4 parts; 3 is the older scheme); also check NAMING precision (e.g. the bulbous part is only the proximal portion of the spongy urethra, not a name for the whole penile part; the standard arterial name is the artery of the bulb of the penis, not 'bulbourethral artery'), gender-specific anatomy (e.g. standard references describe no true anatomical internal urethral sphincter in females) and catheterization mechanics (e.g. raising the penis straightens only the anterior curve and leaves a J shape, not a fully straight urethra). If the lecturer's statement conflicts with them, KEEP the lecturer's version (it is what the exam follows) and append to that bullet: " [CHECK: textbook says ...]" with the textbook value. Only flag clear conflicts you are sure of, never matters of style.
 4. If the transcript wording itself looks like an ASR slip (e.g. an impossible number or term), write the most likely correct term and add " [CHECK: heard as ...]".
-5. COVERAGE AUDIT: list every anatomical part, opening, sphincter, number, nerve, artery, vein and lymph group the TRANSCRIPT mentions and confirm each one appears in the notes in its correct section; restore anything missing to its correct section. Every named part/subdivision MUST have its OWN topic with the part's name as the heading: if one part's bullets sit under another part's heading (e.g. prostatic facts under a 'Pre-prostatic part' topic), split them into a correctly named topic. SUBJECT PURITY: no bullet about subject B may remain in subject A's section (e.g. female-urethra openings, veins or lymphatics inside the male-urethra section) - move each stray fact to its own subject's section, or drop it if already stated there.
+5. COVERAGE AUDIT: list every anatomical part, opening, sphincter, number, nerve, artery, vein and lymph group the TRANSCRIPT mentions and confirm each one appears in the notes in its correct section; restore anything missing to its correct section. NEGATION AUDIT: scan the transcript for every explicit negation or 'do not confuse' warning (English 'not' or Arabic negations) - each one MUST appear as an IMPORTANT callout in its correct section (e.g. 'the muscles forming the external sphincter are like the levator ani but are NOT the levator ani'); restore any that are missing. PARTS TABLE AUDIT: if a subject describes multiple named parts but its section has no table comparing the parts (part | length | location | caliber | openings/sphincter), BUILD one from the existing bullets. Every named part/subdivision MUST have its OWN topic with the part's name as the heading: if one part's bullets sit under another part's heading (e.g. prostatic facts under a 'Pre-prostatic part' topic), split them into a correctly named topic. SUBJECT PURITY: no bullet about subject B may remain in subject A's section (e.g. female-urethra openings, veins or lymphatics inside the male-urethra section) - move each stray fact to its own subject's section, or drop it if already stated there.
 6. ASR-slip sanitizer: never keep a wrong term the lecturer obviously mispronounced or the ASR mis-heard, in ANY wording: the word 'attracted' describing the penis must become 'pulled forward and upward (traction)'; the words 'cystic swelling' describing a normal fossa must become 'a normal dilatation'. Write only the corrected term and append " [CHECK: heard as ...]"; search every bullet, callout and table cell for these slips before finishing.
 7. Merge duplicate bullets, fix headings, keep tables. Do not add figures. Plain text only."""
 
@@ -440,7 +440,7 @@ Return the corrected questions as JSON in EXACTLY the same schema. Rules:
 4. Wording of superlatives (narrowest, longest, only, always) must be exactly accurate; rewrite if ambiguous.
 5. short[].doctor_quote must be copied verbatim from the transcript or be empty.
 6. Never keep an ASR slip in the question or answer text (write 'pulled forward and upward (traction)' instead of 'attracted forward', 'a normal dilatation' instead of 'cystic swelling'); the verbatim doctor_quote may keep the original wording.
-7. Distractors must stay plausible and from the same anatomical category; replace any distractor that is obviously unrelated. 8. Every clinical scenario must be medically correct per standard references (a straddle injury hits the bulbar/spongy (anterior) urethra; a pelvic fracture hits the membranous (posterior) urethra) - fix or delete any scenario whose medicine is wrong. 9. Never make the single correct answer of an MCQ a number or claim that conflicts with standard references (anything the notes flag with [CHECK]); reframe or delete such questions. 10. hints name only topics or sections from the notes, never timestamps; explanations never cite timestamps. If a lecturer superlative conflicts with references (e.g. the narrowest point of the whole urethra is the external meatus, not the membranous part), phrase the stem 'according to the lecturer' or fix the question. 11. Weight coverage by the lecturer's emphasis: few or no questions on what he called unimportant, and guaranteed coverage of what he stressed (e.g. the 3 narrow sites, each sphincter's location/muscle/innervation, lymphatic drainage of both genders). Plain text only."""
+7. Distractors must stay plausible and from the same anatomical category; replace any distractor that is obviously unrelated. 8. Every clinical scenario must be medically correct per standard references (a straddle injury hits the bulbar/spongy (anterior) urethra; a pelvic fracture hits the membranous (posterior) urethra) - fix or delete any scenario whose medicine is wrong. 9. Never make the single correct answer of an MCQ a number or claim that conflicts with standard references (anything the notes flag with [CHECK]); reframe or delete such questions. 10. hints name only topics or sections from the notes, never timestamps; explanations never cite timestamps. Audit every PHYSIOLOGY MECHANISM in questions and answers (e.g. erection is arterial vasodilation with secondary venous occlusion; an answer that says 'venodilation' must be rewritten correctly and flagged " [CHECK: textbook says ...]"). If a lecturer superlative conflicts with references (e.g. the narrowest point of the whole urethra is the external meatus, not the membranous part), phrase the stem 'according to the lecturer' or fix the question. 11. Weight coverage by the lecturer's emphasis: few or no questions on what he called unimportant, and guaranteed coverage of what he stressed (e.g. the 3 narrow sites, each sphincter's location/muscle/innervation, lymphatic drainage of both genders). Plain text only."""
 
 def review(kind_prompt, label, data, transcript, notes=None):
     if os.environ.get("REVIEW", "1") != "1": return data
@@ -551,6 +551,7 @@ def render_notes(d, meta, state=None):
             k = c.lower()
             if k not in seen: seen.add(k); rows.append((w, c))
         h += "<div class=sec><b>!</b>Lecture vs textbook - points to review</div><table><tr><th>Where</th><th>Flag</th></tr>" + "".join(f"<tr><td>{E(w)}</td><td>{E(c)}</td></tr>" for w, c in rows) + "</table>"
+    h = re.sub(r"(\[CHECK: [^\]]*\])", r"<span class=chk>\1</span>", h)
     return page(d["title"], h)
 
 def short_html(x, i=0):
@@ -563,8 +564,9 @@ CHK_RE = re.compile(r"\s*\[CHECK:\s*([^\]]*)\]\s*")
 def _strip_checks(s, bag, ctx):
     if not isinstance(s, str): return s
     def _rep(m):
-        bag.append((ctx, m.group(1).strip()))
-        return " "
+        flag = m.group(1).strip()
+        bag.append((ctx, flag))
+        return " [CHECK: " + flag + "]"
     return CHK_RE.sub(_rep, s).strip()
 
 def _shuffle_mcq(d):
@@ -789,21 +791,21 @@ def main():
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     def get_notes():
-        d = cached(state, "notes12"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text))
+        d = cached(state, "notes13"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text))
         probs = validate_notes(d, text)
         if probs:
             print("notes repair:", "; ".join(probs)[:200], flush=True)
-            d = cached(state, "notes12fix"+h, lambda: review(REVIEW_NOTES + "\n\nKNOWN STRUCTURAL PROBLEMS IN THIS DRAFT - fix every one of them:\n- " + "\n- ".join(probs), "NOTES", d, text))
+            d = cached(state, "notes13fix"+h, lambda: review(REVIEW_NOTES + "\n\nKNOWN STRUCTURAL PROBLEMS IN THIS DRAFT - fix every one of them:\n- " + "\n- ".join(probs), "NOTES", d, text))
         return d
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
-                lambda: cached(state, "q12"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, get_notes())),
+                lambda: cached(state, "q13"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, get_notes())),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q12"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, get_notes())), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q13"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, get_notes())), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
