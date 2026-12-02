@@ -941,7 +941,7 @@ def _cheap_filters(c, query):
     GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
     words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
     if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
-    BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock|canis|canine|wolf|lupus|feline|\bcat\b|\bdog\b|equine|horse|bovine|ovine|porcine|murine|\brat\b|mouse|rabbit|veterinar|zoolog|taxiderm|skeleton|skull|fossil|mwnh|museum|mammal|inguinal|hernia|hoden|syriac|persian|farsi|urdu|hindi|tamil|bengali|hebrew|chinese|japanese|korean|thai|vietnames|indonesian|russian|ukrainian|arabic", re.I)
+    BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock|canis|canine|wolf|lupus|feline|\bcat\b|\bdog\b|equine|horse|bovine|ovine|porcine|murine|\brat\b|mouse|rabbit|veterinar|zoolog|taxiderm|skeleton|skull|fossil|mwnh|museum|mammal|inguinal|hernia|hoden|syriac|quiz|quizzing|pinhead|unlabeled|persian|farsi|urdu|hindi|tamil|bengali|hebrew|chinese|japanese|korean|thai|vietnames|indonesian|russian|ukrainian|arabic", re.I)
     GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
     TRUSTED = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray'?s anatomy|gray ?\d{3,4}|henry vandyke carter", re.I)   # Flow-style fixed trusted sources ('gray' alone matches 'Gray wolf')
     def score(x):
@@ -952,7 +952,7 @@ def _cheap_filters(c, query):
         return 2.0 * len(words & set(re.findall(r"[a-z]{4,}", tl))) + phrase + src_bonus + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
     c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
     if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
-        c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
+        c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I) or re.search(r"\bmale\b", x["title"], re.I)]   # exception: comparative male+female schematic plates (title names both)
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
     c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
@@ -994,7 +994,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig30" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig31" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
