@@ -121,7 +121,7 @@ def groq_vision(prompt, images):
         content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     last = None
     for m in ("qwen/qwen3.8-27b", "qwen/qwen3.6-27b"):   # llama-4 scout/maverick retired on Groq in 2026; qwen3.x-27b is the current multimodal line
-        body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": 2500, "response_format": {"type": "json_object"}}
+        body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_completion_tokens": 6000, "response_format": {"type": "json_object"}}
         for i in range(3):
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
                   {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0"})
@@ -132,10 +132,35 @@ def groq_vision(prompt, images):
                 last = "empty"; break
             except urllib.error.HTTPError as e:
                 msg = e.read().decode()[:200]; last = f"{m} {e.code} {msg[:100]}"
+                print("groq vision model failed:", last, flush=True)
                 if e.code in (429, 503): time.sleep(15 + 10 * i); continue
                 break
-            except Exception as e: last = f"{m} {e}"; time.sleep(5)
+            except Exception as e: last = f"{m} {e}"; print("groq vision model failed:", last, flush=True); time.sleep(5)
     raise RuntimeError("groq vision failed: " + str(last))
+
+def gemini_vision(prompt, images):
+    """vision via Gemini (account 41) - the gate's fallback when Groq vision is down. images = list of (b64, mime)."""
+    parts = [{"text": prompt}]
+    for b64, mime in images:
+        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
+    VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
+    last = None
+    for m in VCHAIN[:6]:
+        try:
+            return call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
+        except Exception as e:
+            last = f"{m} {str(e)[:80]}"; print("gemini vision model failed:", last, flush=True)
+    raise RuntimeError("gemini vision failed: " + str(last))
+
+def vision_selftest():
+    """CI smoke test for the gate's vision providers (bridge action=visiontest)."""
+    px = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    for name, fn in (("groq", groq_vision), ("gemini", gemini_vision)):
+        try:
+            t = fn('This is a connectivity test. Reply with JSON only: {"ok": true, "provider": "' + name + '"}', [(px, "image/png")])
+            print(f"VISIONTEST {name}: OK -> {t[:120]}", flush=True)
+        except Exception as e:
+            print(f"VISIONTEST {name}: FAIL -> {str(e)[:200]}", flush=True)
 
 def cached(state, key, fn):
     f = state / (hashlib.sha256(key.encode()).hexdigest()[:24] + ".json")
@@ -779,7 +804,7 @@ def commons(query, n=10):
         ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
         lic = md.get("LicenseShortName",{}).get("value","")
         if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa)\.(png|jpe?g)$", p["title"], re.I): continue
-        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or (ii.get("mime") != "image/svg+xml" and ii.get("width",0) < 500) or not OKLIC.match(lic): continue
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
         out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
                     "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
@@ -885,7 +910,7 @@ def commons_raw(q, n=6):
     for p in sorted(d.get("query",{}).get("pages",{}).values(), key=lambda p: p.get("index",99)):
         ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
         lic = md.get("LicenseShortName",{}).get("value","")
-        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or (ii.get("mime") != "image/svg+xml" and ii.get("width",0) < 500) or not OKLIC.match(lic): continue
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
         out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
                     "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
@@ -898,7 +923,10 @@ def commons_vetted(terms):
     Q = [('incategory:"OpenStax_Anatomy_and_Physiology" ' + t3, "OpenStax"),
          ('intitle:"Blausen" ' + t3 + " filetype:bitmap", "Blausen"),
          ('incategory:"Gray\'s_Anatomy_plates" ' + t3, "Gray"),
-         ('"Mikael Haggstrom" ' + t3 + " filetype:bitmap", "Haggstrom")]
+         ('"Mikael Haggstrom" ' + t3 + " filetype:bitmap", "Haggstrom"),
+         ('intitle:"Illu" ' + t3, "NCI"),
+         ('"National Cancer Institute" ' + t3 + " filetype:bitmap", "NCI"),
+         ('incategory:"SMART-Servier_Medical_Art" ' + t3, "Servier")]
     for q, src in Q:
         try:
             for x in commons_raw(q): x["vetted"] = src; out.append(x)
@@ -948,16 +976,16 @@ def _cheap_filters(c, query):
         t = x["title"] + " " + x["caption"] + " " + x.get("author", "")
         tl = t.lower()
         phrase = 4.0 if re.sub(r"\s+", " ", query.lower().replace(" labeled diagram", "")).strip() and re.sub(r"\s+", " ", query.lower().replace(" labeled diagram", "")).strip()[:30] in tl else 0.0
-        src_bonus = 3.0 if x.get("vetted") in ("OpenStax",) else 2.5 if x.get("vetted") == "Blausen" else 2.0 if x.get("vetted") in ("Gray", "Haggstrom") else 0.0
+        src_bonus = 3.0 if x.get("vetted") in ("OpenStax",) else 2.5 if x.get("vetted") == "Blausen" else 2.0 if x.get("vetted") in ("Gray", "Haggstrom", "NCI", "Servier", "SEER") else 0.0
         return 2.0 * len(words & set(re.findall(r"[a-z]{4,}", tl))) + phrase + src_bonus + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
     c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
     if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
         c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
-    c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
+    c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed|image shows|figure", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
     c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
-    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # self-catheterization/condom-catheter illustrations are realistic genital-subject depictions (Yusuf's standing rule)
+    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # external-genital subjects (Yusuf's standing rule); internal organs like the vaginal canal are legitimate relations content, the visual gate backstops
     BANLIST = {"File:Gray1136.png", "File:Gray1156.png"}   # visually reviewed (main 22:51 + my check): both visibly depict the penis although their captions are innocuous
     c = [x for x in c if x["title"] not in BANLIST]
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
@@ -995,7 +1023,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig33" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig34" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1038,7 +1066,7 @@ def resolve_figures(d, state):
     return _final_gate(d["topics"], figs, state)
 
 GATE_PROMPT = """You are the final reviewer for a medical-school lecture's figure PDF. For EACH image I give the intended topic. Judge two things per image:
-- genital: true if the image visibly depicts a penis, scrotum, testes, vulva, labia, clitoris or any external genitalia in ANY style (photo, schematic, atlas plate), even as one labeled part of a larger plate. A pelvis/urethra plate that includes a visible penis outline counts as genital=true. A close-up of the prostate, bladder interior or urethral lumen with no external genitalia counts false.
+- genital: true if the image visibly depicts a penis, scrotum, testes, vulva, labia, clitoris or any EXTERNAL genitalia in ANY style (photo, schematic, atlas plate), even as one labeled part of a larger plate. A pelvis/urethra plate that includes a visible penis outline counts as genital=true. INTERNAL organs shown as labeled anatomical relations (vaginal canal, uterus, prostate, bladder, rectum) are genital=false. A close-up of the prostate, bladder interior or urethral lumen counts false.
 - match: true if the image visibly shows OR clearly labels the PRINCIPAL structure the topic names (a labeled sphincter muscle counts for a sphincter topic; a labeled urethra counts for a urethra-course topic; secondary aspects like vessels, nerves or openings need not all be visible). match=false when the depicted body sex or organ differs from the topic's, or when the named principal structure is absent.
 Be strict: when unsure, genital=true or match=false. Fewer correct figures is better than any mismatched one."""
 
@@ -1050,13 +1078,18 @@ def _final_gate(topics, figs, state):
         for c0 in range(0, len(pairs), 3):   # qwen3.x vision: max 3 images per request
             chunk = pairs[c0:c0 + 3]
             prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(chunk, 1))
-            raw = groq_vision(prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}', [(f["b64"], f["mime"]) for _, _, f in chunk])
+            imgs = [(f["b64"], f["mime"]) for _, _, f in chunk]
+            full = prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}'
+            try: raw = groq_vision(full, imgs)
+            except Exception as e:
+                print("groq gate failed, trying gemini:", str(e)[:80], flush=True)
+                raw = gemini_vision(full, imgs)
             for x in json.loads(raw).get("verdicts", []):
                 verdicts.append({"i": int(x.get("i", 0)) + c0, "genital": x.get("genital"), "match": x.get("match")})
         return json.dumps({"verdicts": verdicts})
     APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # visually inspected and approved by main/me for THESE topics; fail-closed fallback when no vision provider is up
     try:
-        key = "gate3" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate4" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
         raw = cached(state, key, go)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
         out = list(figs)

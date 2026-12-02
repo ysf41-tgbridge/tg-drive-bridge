@@ -231,6 +231,10 @@ def dispatched_items():
 
 
 async def main():
+    if os.environ.get("ACTION") == "visiontest":   # CI smoke test for the figure gate's vision providers; no Telegram work
+        import lecture
+        lecture.vision_selftest()
+        return 0
     d = dispatched_items()
     items, last = d if d else pending_files()
     log(f"{len(items)} file message(s) pending")
