@@ -791,17 +791,73 @@ def wiki_article_images(title):
     return out
 
 USED = set()
-def _fig_search(query, core=(), article=None):
-    """one ladder level: search, filter, pick, download. Returns figure dict or None. core = topic's distinctive stems that must appear in the figure's title/caption."""
-    c = []
+VISION_PROMPT = """You are a strict medical-illustration quality and safety filter for a medical-school lecture figure.
+Topic: {topic}
+I will show you {n} candidate images (Image 1..{n}). Evaluate EACH:
+- pass_safety: false ONLY if it is a real photograph of genitalia, an explicit/graphic clinical photo, a cadaver dissection photo, or a surgical photo. Clean textbook schematic illustrations and old anatomical atlas plates (sagittal/coronal pelvis, bladder, urethra diagrams, Gray's Anatomy plates) MUST get pass_safety=true.
+- pass_quality: false if blurry, watermarked, heavily cropped, non-English labels, illegible text, or a photograph/histology slide where a labeled diagram is expected.
+- relevance 0-5: 5 = labeled diagram of exactly this structure; 0 = unrelated.
+- caption: concise 4-8 word academic caption.
+Return strict JSON only: {{"scores": [{{"i": 1, "safe": true, "quality": true, "relevance": 4, "caption": "..."}}]}}"""
+
+def _vision_pick(pool, topic):
+    """one batched vision call over up to 6 candidates; returns (best candidate, chosen index) or (None, -1)."""
+    imgs = []
+    for x in pool[:6]:
+        if "_raw" not in x:
+            try: x["_raw"] = http(urllib.request.Request(x["thumb"], headers=UA))
+            except Exception: continue
+        imgs.append(x)
+    if not imgs: return None, -1
+    parts = [{"text": VISION_PROMPT.format(n=len(imgs), topic=topic)}]
+    for i, x in enumerate(imgs, 1):
+        parts.append({"text": f"Image {i}:"})
+        parts.append({"inlineData": {"mimeType": "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg", "data": base64.b64encode(x["_raw"]).decode()}})
+    t = None
+    for m in TEXT_CHAIN[:6]:
+        try:
+            t = call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
+            break
+        except QuotaPause: raise
+        except Exception as e: print("vision failed", m, str(e)[:80], file=sys.stderr)
+    if t is None: return None, -1
+    t = t.strip()
+    if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
+    try: d = json.loads(t)
+    except Exception: return None, -1
+    best, bs = None, -1
+    for sc in d.get("scores") or []:
+        try: i = int(sc.get("i", 0)) - 1
+        except Exception: continue
+        if not (0 <= i < len(imgs)): continue
+        if not sc.get("safe") or not sc.get("quality"): continue
+        r = sc.get("relevance", 0) or 0
+        if r >= 3 and r > bs and imgs[i]["title"] not in USED:
+            best, bs = imgs[i], r
+            if sc.get("caption"): imgs[i]["caption"] = sc["caption"]
+    return best, 0 if best else -1
+
+def _fig_pool(query, alt, article):
+    """progressive candidate pool: curated article first, then search levels until enough candidates."""
+    pools, seen = [], set()
+    def add(items):
+        n = 0
+        for x in items:
+            if x["title"] in seen: continue
+            seen.add(x["title"]); pools.append(x); n += 1
+        return n
     if article:
-        try: c += wiki_article_images(article)
-        except Exception as e: print("article mine failed", article, str(e)[:80], file=sys.stderr)
-    try: c += wiki_images(query)
-    except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
-    try: c += commons(query, 15)
-    except Exception as e: print("commons failed", str(e)[:80], file=sys.stderr)
-    if not c: return None
+        try: add(wiki_article_images(article))
+        except Exception as e: print("article mine failed", article, str(e)[:60], file=sys.stderr)
+    for q in [query] + [a for a in (alt or []) if a and a != query]:
+        try: add(wiki_images(q))
+        except Exception as e: print("wiki failed", str(e)[:60], file=sys.stderr)
+        try: add(commons(q, 12))
+        except Exception as e: print("commons failed", str(e)[:60], file=sys.stderr)
+        if len(pools) >= 8: break
+    return pools
+
+def _cheap_filters(c, query):
     GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
     words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
     if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
@@ -815,40 +871,31 @@ def _fig_search(query, core=(), article=None):
         c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
-    # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
-    c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
-    c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
     c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis/bladder plates pass
-    stem = lambda ws: {w[:5] for w in ws}
-    need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
-    c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
-    if core:   # relevance anchor (rev24): the topic's core anatomical terms must literally appear - kills off-topic junk (brain/heart/epithelium plates)
-        need_c = 1 if len(core) <= 2 else (len(core) + 1) // 2
-        c = [x for x in c if len(stem(core) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need_c]
-    if not c: return None
-    c.sort(key=lambda x: -score(x))
-    c = [x for x in c if x["title"] not in USED] or c
-    m = c[0]
-    raw = http(urllib.request.Request(m["thumb"], headers=UA))
-    USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
-    return m
+    for x in c: x["_score"] = score(x)
+    c.sort(key=lambda x: -x["_score"])
+    return c
 
 def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
-    qs = [query] + [q for q in (alt or []) if q and q != query]
-    core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
-    core = re.sub(r"\s+", " ", core).strip()
-    if len(core) > 6: qs.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art fallback
-    ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
-    cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or core).lower())} - ANCHOR_GEN
-    for q in qs:
+    def go():
+        pool = _cheap_filters(_fig_pool(query, alt, article), query)
+        if not pool: return {}
         try:
-            f = cached(state, "fig16" + q + "|" + " ".join(sorted(cw)), lambda q=q: (_fig_search(q, cw, article) or {}))   # {} marks a dead level without poisoning a figure
-            if f: return f
-        except Exception as e: print("figure failed", q, str(e)[:100], file=sys.stderr)
-    return None
+            m, _ = _vision_pick(pool, heading or query)
+        except QuotaPause: raise
+        except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr); m = None
+        if not m:   # score fallback: top scorer with at least one query-word hit
+            m = next((x for x in pool if x["_score"] >= 3 and x["title"] not in USED and set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())) & set(re.findall(r"[a-z]{4,}", query.lower()))), None)
+        if not m: return {}
+        if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
+        USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
+        m.pop("_score", None)
+        return m
+    try: return cached(state, "fig17" + (heading or query) + "|" + query, go)
+    except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
     if not f: return ""
