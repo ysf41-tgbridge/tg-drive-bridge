@@ -609,13 +609,21 @@ MISSING_NOTE_RULES = [
     (r"(?i)(perineal membrane).*(pelvic floor|floor of the pelvis)|(pelvic floor|floor of the pelvis).*(perineal membrane)", "levator ani", "textbook says the membranous urethra pierces the perineal membrane only, NOT the pelvic floor/levator ani"),
     (r"(?i)prostatic[^.]*5 ?cm|5 ?cm[^.]*prostatic", "3-4 cm", "textbook says 3-4 cm"),
     (r"(?i)T10-?L2", "T11-L2", "textbook says T11-L2"),
-    (r"(?i)(traction|pulled|pulling).*(straighten|straight)", "prepubic", "textbook says traction straightens ONLY the anterior/prepubic curve; the fixed infrapubic curve remains, so the urethra retains a J-shape"),
+    (r"(?i)(traction|pulled|pulling|lift\w*|attract\w*)[^.]*(straighten|straight)|(straighten\w*)[^.]*(curve|urethra)|straight (pathway|line|urethra)", "prepubic", "textbook says traction straightens ONLY the anterior/prepubic curve; the fixed infrapubic curve remains, so the urethra retains a J-shape"),
     (r"(?i)membranous[^.]*narrowest|narrowest[^.]*membranous", "external urethral meatus", "textbook says the external urethral meatus is the narrowest point of the entire urethra"),
 ]
+def _fix_asr_slip(s):
+    if not isinstance(s, str):
+        return s
+    s = re.sub(r"(?i)attract the penis forward(,? and upward)?", "pull the penis forward and upward", s)
+    s = re.sub(r"(?i)attracted forward", "pulled forward and upward", s)
+    return s
+
 def _inject_missing_notes(s):
     """append the mandatory [CHECK] note when an answer asserts a flagged claim without its note"""
     if not isinstance(s, str) or not s.strip():
         return s
+    s = _fix_asr_slip(s)
     for pat, marker, note in MISSING_NOTE_RULES:
         if re.search(pat, s) and marker.lower() not in s.lower():
             s = s.rstrip() + " [CHECK: " + note + "]"
@@ -650,6 +658,8 @@ def render_questions(d, meta):
     d = _shuffle_mcq(d)
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>MCQ</b>Multiple choice</div>"
     for i, q in enumerate(d["mcq"], 1):
+        q["q"] = _fix_asr_slip(q.get("q", ""))
+        q["choices"] = [_fix_asr_slip(c) for c in q.get("choices", [])]
         h += f"<div class=q dir=auto style='unicode-bidi:plaintext'><b>{i}. {E(q['q'])}</b><br>" + "<br>".join(f"{'ABCD'[j]}. {E(c)}" for j, c in enumerate(q["choices"])) + "</div>"
     h += "<div class=sec><b>Q</b>Short questions</div>" + "".join(short_html(x, i) for i, x in enumerate(d["short"], 1))
     if d.get("hints"): h += "<div class=sec><b>!</b>Where the doctor stressed it</div><ul>" + "".join(f"<li><span class=ts>{E(x.get('topic') or x.get('time',''))}</span> {E(x.get('text',''))}</li>" for x in d["hints"]) + "</ul>"
@@ -852,12 +862,12 @@ def main():
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
-                lambda: cached(state, "q28"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False), GROQ_TEXT[1]), text, get_notes())),
+                lambda: cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False), GROQ_TEXT[1]), text, get_notes())),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q28"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False)), text, get_notes())), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False)), text, get_notes())), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
