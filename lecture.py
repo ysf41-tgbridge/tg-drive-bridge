@@ -112,6 +112,31 @@ def call(model, parts, cfg=None, tries=5):
         except (KeyError, IndexError): time.sleep(5)
     raise RuntimeError("retries exhausted on " + model)
 
+def groq_vision(prompt, images):
+    """one batched vision call on Groq's Llama-4 vision models (separate quota from Gemini). images = list of (b64, mime)."""
+    k = os.environ.get("GROQ_API_KEY")
+    if not k: raise RuntimeError("no groq key")
+    content = [{"type": "text", "text": prompt}]
+    for b64, mime in images:
+        content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+    last = None
+    for m in ("meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"):
+        body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": 2500, "response_format": {"type": "json_object"}}
+        for i in range(3):
+            req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0"})
+            try:
+                j = json.loads(urllib.request.urlopen(req, timeout=180).read())
+                t = j["choices"][0]["message"]["content"] or ""
+                if t.strip(): return t.strip()
+                last = "empty"; break
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:200]; last = f"{m} {e.code} {msg[:100]}"
+                if e.code in (429, 503): time.sleep(15 + 10 * i); continue
+                break
+            except Exception as e: last = f"{m} {e}"; time.sleep(5)
+    raise RuntimeError("groq vision failed: " + str(last))
+
 def cached(state, key, fn):
     f = state / (hashlib.sha256(key.encode()).hexdigest()[:24] + ".json")
     if f.exists():
@@ -809,19 +834,24 @@ def _vision_pick(pool, topic):
             except Exception: continue
         imgs.append(x)
     if not imgs: return None, -1
-    parts = [{"text": VISION_PROMPT.format(n=len(imgs), topic=topic)}]
-    for i, x in enumerate(imgs, 1):
-        parts.append({"text": f"Image {i}:"})
-        parts.append({"inlineData": {"mimeType": "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg", "data": base64.b64encode(x["_raw"]).decode()}})
+    prompt = VISION_PROMPT.format(n=len(imgs), topic=topic)
     t = None
-    VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
-    for m in VCHAIN[:6]:
-        try:
-            t = call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
-            break
-        except QuotaPause: raise
-        except Exception as e: print("vision failed", m, str(e)[:80], file=sys.stderr)
-    if t is None: return None, -1
+    try:
+        t = groq_vision(prompt + "\nReturn JSON: {\"scores\": [{\"i\": 1, \"safe\": true, \"quality\": true, \"relevance\": 4, \"caption\": \"...\"}]}",
+                        [(base64.b64encode(x["_raw"]).decode(), "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg") for x in imgs])
+    except Exception as e: print("groq vision unavailable, using gemini:", str(e)[:100], file=sys.stderr)
+    if t is None:
+        parts = [{"text": prompt}]
+        for i, x in enumerate(imgs, 1):
+            parts.append({"text": f"Image {i}:"})
+            parts.append({"inlineData": {"mimeType": "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg", "data": base64.b64encode(x["_raw"]).decode()}})
+        VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
+        for m in VCHAIN[:6]:
+            try:
+                t = call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
+                break
+            except Exception as e: print("vision failed", m, str(e)[:80], file=sys.stderr)
+    if t is None: return []
     t = t.strip()
     if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
     try: d = json.loads(t)
@@ -901,7 +931,6 @@ def get_figure(state, query, alt=(), heading="", article=None):
         cands = []
         try:
             cands = _vision_pick(pool, heading or query) or []
-        except QuotaPause: raise
         except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr)
         m = next((x for x in cands if _anchored(x)), None)   # vision pick must still literally match the topic
         if not m:   # score fallback: top scorer with at least one query-word hit AND the topic anchor
@@ -912,7 +941,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig20" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig21" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
