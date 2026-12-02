@@ -794,7 +794,7 @@ USED = set()
 VISION_PROMPT = """You are a strict medical-illustration quality and safety filter for a medical-school lecture figure.
 Topic: {topic}
 I will show you {n} candidate images (Image 1..{n}). Evaluate EACH:
-- pass_safety: false ONLY if it is a real photograph of genitalia, an explicit/graphic clinical photo, a cadaver dissection photo, or a surgical photo. Clean textbook schematic illustrations and old anatomical atlas plates (sagittal/coronal pelvis, bladder, urethra diagrams, Gray's Anatomy plates) MUST get pass_safety=true.
+- pass_safety: false if it is a real photograph of genitalia, an explicit/graphic clinical photo, a cadaver dissection photo, or a surgical photo; ALSO false for ANY image (photo OR illustration) whose main subject is a penis, scrotum, testes, vulva or a person performing a procedure on genitalia (e.g. self-catheterization illustrations) - the user's standing rule bans genital-subject imagery in any style. Clean textbook schematic illustrations and old anatomical atlas plates whose subject is the SYSTEM or REGION (sagittal/coronal pelvis, bladder, urethra course, prostate, pelvic vessels, Gray's Anatomy plates) MUST get pass_safety=true even when genital structures appear as labeled parts of the schematic.
 - pass_quality: false if blurry, watermarked, heavily cropped, non-English labels, illegible text, or a photograph/histology slide where a labeled diagram is expected.
 - relevance 0-5: 5 = labeled diagram of exactly this structure; 0 = unrelated.
 - caption: concise 4-8 word academic caption.
@@ -894,7 +894,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig17" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig18" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
@@ -908,7 +908,7 @@ TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specifi
 query rules: a short English Wikimedia-style search phrase for a labelled diagram of that subtopic; it MUST contain the specific anatomical/medical terms of the subtopic (e.g. 'nephron structure diagram', 'renal artery blood supply', 'juxtaglomerular apparatus'); never the bare word 'anatomy' alone."""
 
 FIG_PROMPT = """You are an anatomy textbook figure planner working from a lecture transcript.
-Plan 8 labeled schematic anatomical figures (min 6, max 10) for the lecture's pictures PDF, in lecture order. Flag the 2-4 with the highest spatial value (one per major anatomical region) as embed_in_notes=true - they will also appear inside the notes PDF under their chapter.
+Plan 8-10 labeled schematic anatomical figures (min 8, max 10) for the lecture's pictures PDF, in lecture order. Flag the 2-4 with the highest spatial value (one per major anatomical region) as embed_in_notes=true - they will also appear inside the notes PDF under their chapter.
 Rules: request ONLY schematic, labeled textbook-style anatomical diagrams (sagittal, coronal, cross-section, schematic overview). NEVER request clinical, cadaver or surgical photographs and NEVER realistic external-genitalia images - clean labeled schematic plates of the pelvis/bladder/urethra ARE wanted. One figure per sub-topic (at most 2 for the single richest sub-topic). Only topics really covered in the lecture.
 Output strict JSON only:
 {"title": str, "topics": [{"heading": str, "chapter": str, "why": str, "embed_in_notes": bool, "article": str, "queries": ["L0", "L1", "L2"]}]}
@@ -1004,7 +1004,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         return verify_questions(d, text)
     def get_figplan():
-        return cached(state, "figflow6"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
+        return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
