@@ -608,11 +608,11 @@ def _strip_checks(s, bag, ctx):
 
 MISSING_NOTE_RULES = [
     (r"(?i)bulbourethral", "artery of the bulb", "textbook standard name is the artery of the bulb of the penis"),
-    (r"(?i)inferior vesical", "middle rectal", "textbook states the prostatic urethra is supplied by both the inferior vesical AND middle rectal arteries"),
+    (r"(?i)prostatic[^.]*inferior vesical|inferior vesical[^.]*prostatic", "middle rectal", "textbook states the prostatic urethra is supplied by both the inferior vesical AND middle rectal arteries"),
     (r"(?i)(internal pudendal).*(penile|spongy)|(penile|spongy).*(internal pudendal)", "urethral artery", "textbook says the penile urethra is supplied by branches of the internal pudendal: the urethral artery, the artery of the bulb, and the dorsal artery of the penis"),
     (r"(?i)(inguinal).*(spongy|penile|external part)|(spongy|penile|external part).*(inguinal)", "deep inguinal", "textbook says the spongy urethra drains mainly to the deep inguinal nodes; the superficial inguinal nodes are for the penile skin"),
     (r"(?i)(perineal membrane).*(pelvic floor|floor of the pelvis)|(pelvic floor|floor of the pelvis).*(perineal membrane)", "levator ani", "textbook says the membranous urethra pierces the perineal membrane only, NOT the pelvic floor/levator ani"),
-    (r"(?i)prostatic[^.]*5 ?cm|5 ?cm[^.]*prostatic", "3-4 cm", "textbook says 3-4 cm"),
+    (r"(?i)(?<!pre-)prostatic[^.]*?(?<![\d.])(?:4|5) ?cm\b|(?<![\d.])(?:4|5) ?cm\b[^.]*?(?<!pre-)prostatic", "3-4 cm", "textbook says the prostatic part is 3-4 cm long"),
     (r"(?i)T10-?L2", "T11-L2", "textbook says T11-L2"),
     (r"(?i)(traction|pulled|pulling|lift\w*|attract\w*)[^.]*(straighten|straight)|(straighten\w*)[^.]*(curve|urethra)|straight (pathway|line|urethra)", "prepubic", "textbook says traction straightens ONLY the anterior/prepubic curve; the fixed infrapubic curve remains, so the urethra retains a J-shape"),
     (r"(?i)membranous[^.]*narrowest|narrowest[^.]*membranous", "external urethral meatus", "textbook says the external urethral meatus is the narrowest point of the entire urethra"),
