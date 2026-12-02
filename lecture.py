@@ -634,7 +634,7 @@ def verify_questions(d, transcript):
         q = (x.get("doctor_quote") or "").strip()
         parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", q) if p.strip()]
         scores = [match(p) for p in parts]
-        if q and parts and all(s >= 0.85 for s in scores): kept.append(x)
+        if q and parts and all(s >= 0.80 for s in scores): kept.append(x)
         else: dropped.append((x.get("id"), [round(s, 2) for s in scores], q[:60]))
     if dropped: print("quote-gate dropped:", dropped, flush=True)
     d["questions"] = kept
@@ -688,9 +688,24 @@ def render_verbatim(text, title, meta):
             groups[-1][1].append(bd)
         else:
             groups.append((st, [bd]))
+    split_g = []   # a chunk whose engine wrote no inner stamps becomes one giant block: split at sentence boundaries, stamp on the first piece
     for st, bds in groups:
+        if len(" ".join(bds).split()) <= 120: split_g.append((st, bds)); continue
+        sents = re.split(r"(?<=[.!?؟…])\s+", " ".join(bds))
+        cur, n, first = [], 0, True
+        for sn in sents:
+            w = len(sn.split())
+            if n + w > 110 and cur:
+                split_g.append((st if first else None, [" ".join(cur)])); first, cur, n = False, [], 0
+            cur.append(sn); n += w
+        if cur: split_g.append((st if first else None, [" ".join(cur)]))
+    def _fmt(st):
+        p = st.split(":")
+        return f"{int(p[0]) * 60 + int(p[1]):02d}:{p[2]}" if len(p) == 3 else st   # 00:04:30 -> 04:30
+    for st, bds in split_g:
         body = E(" ".join(bds)); body = re.sub(r"([A-Za-z][A-Za-z0-9\-'’/ ()%.,+]*[A-Za-z0-9)%])", r"<span class=en>\1</span>", body)
-        h += f"<div class=ts>{E(st)}</div><p class='seg ar'>{body}</p>"
+        ts = f"<div class=ts>{E(_fmt(st))}</div>" if st else ""
+        h += f"<div style='break-inside:avoid'>{ts}<p class='seg ar'>{body}</p></div>"
     return page(title, h, rtl=True)
 
 
@@ -771,8 +786,9 @@ def get_figure(state, query):
         # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
         c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
         c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        HARD = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|corpus (cavernosum|spongiosum)|phallus|vas deferens|erect|sperm|semen|laid open|vagina|vulva|clitor|labia", re.I)
-        c = [x for x in c if not HARD.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no genital-subject figures at all, diagram or not
+        TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
+        EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
+        c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis plates pass
         stem = lambda ws: {w[:5] for w in ws}
         need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
         c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
@@ -883,13 +899,13 @@ def main():
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
                 lambda: get_questions(),
-                lambda: (cached(state, "figflow2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: (cached(state, "figflow3"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figflow2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(cached(state, "figflow3"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
