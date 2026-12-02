@@ -113,8 +113,13 @@ def call(model, parts, cfg=None, tries=5):
 
 def cached(state, key, fn):
     f = state / (hashlib.sha256(key.encode()).hexdigest()[:24] + ".json")
-    if f.exists(): return json.loads(f.read_text())["v"]
-    v = fn(); f.write_text(json.dumps({"v": v}, ensure_ascii=False)); return v
+    if f.exists():
+        v = json.loads(f.read_text())["v"]
+        if v: return v
+        f.unlink()   # a falsy cached value is a poisoned cache (e.g. quota-skipped run): drop and recompute
+    v = fn()
+    if v: f.write_text(json.dumps({"v": v}, ensure_ascii=False))
+    return v
 
 
 BLOCKSTATE = []
@@ -867,22 +872,24 @@ def main():
     stage(3, "organise")
     def get_notes():
         d = cached(state, "notes27"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text))
+        d = json.loads(_fix_asr_slip(json.dumps(d, ensure_ascii=False)))
         probs = validate_notes(d, text)
         if probs:
             print("notes repair:", "; ".join(probs)[:200], flush=True)
             d = cached(state, "notes27fix"+h, lambda: review(REVIEW_NOTES + "\n\nKNOWN STRUCTURAL PROBLEMS IN THIS DRAFT - fix every one of them:\n- " + "\n- ".join(probs), "NOTES", d, text))
+            d = json.loads(_fix_asr_slip(json.dumps(d, ensure_ascii=False)))
         return d
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
                 lambda: cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False), GROQ_TEXT[1]), text, get_notes())),
-                lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: (cached(state, "figs3"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q29"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text + "\n\nREVIEWED NOTES (same lecture, already checked; stay consistent with their names, numbers and [CHECK] flags):\n" + json.dumps(get_notes(), ensure_ascii=False)), text, get_notes())), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(cached(state, "figs3"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
