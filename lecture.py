@@ -367,16 +367,15 @@ def build_transcript(src, out, state):
         parts.append(shift(cur, s))
         print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
     seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
-    text = "\n\n".join(parts)
+    raw = "\n\n".join(parts)
     print("STAGE 2 reconcile", flush=True)
-    text = dedupe_global(reconcile(state, text, seams))
+    text = cached(state, "transcript1-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))   # pin the reconciled transcript: notes/questions iterate on a stable text
     for closer in ("والسلام عليكم", "سُبْحَانَكَ"):
         i = text.rfind(closer)
         if i > len(text) * 0.5:
             j = text.find("\n", i)
             text = text[: j if j > 0 else len(text)]
             break
-    text = monotonic_stamps(text)
     return text, total, sorted(engines)
 
 # ---------- notes / questions ----------
