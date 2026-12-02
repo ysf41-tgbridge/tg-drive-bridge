@@ -669,11 +669,24 @@ def render_questions(d, meta):
 
 def render_verbatim(text, title, meta):
     h = f"<div class=banner>{E(title)}</div><div class=meta>{E(meta)}</div>"   # no forced page break after the title: no blank first page
-    for seg in re.split(r"\n\s*(?=\[\d)", text):
-        m = re.match(r"\[([\d:]+)\]\s*(.*)", seg.strip(), re.S)
-        if not m: continue
-        body = E(m.group(2)); body = re.sub(r"([A-Za-z][A-Za-z0-9\-'’/ ()%.,+]*[A-Za-z0-9)%])", r"<span class=en>\1</span>", body)
-        h += f"<div class=ts>{E(m.group(1))}</div><p class='seg ar'>{body}</p>"
+    i = text.find("[")
+    if i > 0:
+        text = text[i:]   # drop any stray prefix before the first timestamp (fired: ASR prepended the word 'reporting')
+    stamps = re.findall(r"\[(\d\d:\d\d(?::\d\d)?)\]", text)
+    bodies = re.split(r"\s*\[\d\d:\d\d(?::\d\d)?\]\s*", text)
+    pairs = [(st, bd.strip()) for st, bd in zip(stamps, bodies[1:]) if bd.strip()]
+    def _sec(t):
+        p = [int(x) for x in t.split(":")]
+        return p[0] * 60 + p[1] if len(p) == 2 else p[0] * 3600 + p[1] * 60 + p[2]
+    groups = []
+    for st, bd in pairs:
+        if groups and _sec(st) - _sec(groups[-1][0]) < 30:
+            groups[-1][1].append(bd)
+        else:
+            groups.append((st, [bd]))
+    for st, bds in groups:
+        body = E(" ".join(bds)); body = re.sub(r"([A-Za-z][A-Za-z0-9\-'’/ ()%.,+]*[A-Za-z0-9)%])", r"<span class=en>\1</span>", body)
+        h += f"<div class=ts>{E(st)}</div><p class='seg ar'>{body}</p>"
     return page(title, h, rtl=True)
 
 
