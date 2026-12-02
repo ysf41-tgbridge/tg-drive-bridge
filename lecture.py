@@ -10,13 +10,14 @@ CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemi
 KEY2 = os.environ.get("GEMINI_API_KEY2", "")   # second AI Studio project on the same account (user-approved), a quota tier before Groq
 KEY3 = os.environ.get("GEMINI_API_KEY3", "")   # third project, same approved pattern
 KEY4 = os.environ.get("GEMINI_API_KEY4", "")   # fourth project, same approved pattern
-KEYS = {"2": KEY2, "3": KEY3, "4": KEY4}
-for _suf in ("2", "3"):
+KEY5 = os.environ.get("GEMINI_API_KEY5", "")   # fifth project, same approved pattern
+KEYS = {"2": KEY2, "3": KEY3, "4": KEY4, "5": KEY5}
+for _suf in ("2", "3", "4", "5"):
     if KEYS[_suf]:
         CHAIN = CHAIN[:5] + [m + "@" + _suf for m in CHAIN[:5]] + CHAIN[5:]
-STRONG = 5 * (1 + sum(1 for _s in ("2", "3", "4") if KEYS[_s]))   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+STRONG = 5 * (1 + sum(1 for _s in ("2", "3", "4", "5") if KEYS[_s]))   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
-for _suf in ("2", "3"):
+for _suf in ("2", "3", "4", "5"):
     if KEYS[_suf]: TEXT_CHAIN = TEXT_CHAIN + [m + "@" + _suf for m in TEXT_CHAIN[:3]]
 
 def pt_today():
