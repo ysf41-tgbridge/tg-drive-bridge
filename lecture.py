@@ -772,8 +772,8 @@ def wiki_images(query):
     return out
 
 USED = set()
-def _fig_search(query):
-    """one ladder level: search, filter, pick, download. Returns figure dict or None."""
+def _fig_search(query, core=()):
+    """one ladder level: search, filter, pick, download. Returns figure dict or None. core = topic's distinctive stems that must appear in the figure's title/caption."""
     c = []
     try: c += wiki_images(query)
     except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
@@ -798,13 +798,13 @@ def _fig_search(query):
     c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
-    c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis plates pass
+    c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis/bladder plates pass
     stem = lambda ws: {w[:5] for w in ws}
     need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
-    strict = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
-    if strict: c = strict
-    else:   # relaxed fallback: accept a clearly on-topic, well-scored diagram even when the stem overlap is short
-        c = [x for x in c if score(x) >= 5]
+    c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
+    if core:   # relevance anchor (rev24): the topic's core anatomical terms must literally appear - kills off-topic junk (brain/heart/epithelium plates)
+        need_c = 1 if len(core) <= 2 else (len(core) + 1) // 2
+        c = [x for x in c if len(stem(core) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need_c]
     if not c: return None
     c.sort(key=lambda x: -score(x))
     c = [x for x in c if x["title"] not in USED] or c
@@ -813,15 +813,17 @@ def _fig_search(query):
     USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
     return m
 
-def get_figure(state, query, alt=()):
+def get_figure(state, query, alt=(), heading=""):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
     qs = [query] + [q for q in (alt or []) if q and q != query]
     core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
     core = re.sub(r"\s+", " ", core).strip()
     if len(core) > 6: qs.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art fallback
+    ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
+    cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or core).lower())} - ANCHOR_GEN
     for q in qs:
         try:
-            f = cached(state, "fig14" + q, lambda q=q: (_fig_search(q) or {}))   # {} marks a dead level without poisoning a figure
+            f = cached(state, "fig15" + q + "|" + " ".join(sorted(cw)), lambda q=q: (_fig_search(q, cw) or {}))   # {} marks a dead level without poisoning a figure
             if f: return f
         except Exception as e: print("figure failed", q, str(e)[:100], file=sys.stderr)
     return None
@@ -841,7 +843,7 @@ Plan 8 labeled schematic anatomical figures (min 6, max 10) for the lecture's pi
 Rules: request ONLY schematic, labeled textbook-style anatomical diagrams (sagittal, coronal, cross-section, schematic overview). NEVER request clinical, cadaver or surgical photographs and NEVER realistic external-genitalia images - clean labeled schematic plates of the pelvis/bladder/urethra ARE wanted. One figure per sub-topic (at most 2 for the single richest sub-topic). Only topics really covered in the lecture.
 Output strict JSON only:
 {"title": str, "topics": [{"heading": str, "chapter": str, "why": str, "embed_in_notes": bool, "queries": ["L0", "L1", "L2"]}]}
-chapter = the major subject the figure belongs to (matching the notes chapter titles, e.g. 'Male Urethra', 'Female Urethra'); why = ONE short English sentence saying what the lecturer actually said or stressed about this topic; queries = English Wikimedia-Commons search phrases: L0 = exact sub-topic + view + 'labeled diagram' (contains the specific anatomical terms), L1 = the structure + 'anatomy labeled diagram', L2 = parent organ/system sagittal or overview diagram."""
+chapter = the major subject the figure belongs to (matching the notes chapter titles, e.g. 'Male Urethra', 'Female Urethra'); why = ONE short English sentence saying what the lecturer actually said or stressed about this topic; queries = English Wikimedia-Commons search phrases: L0 = exact sub-topic + view + 'labeled diagram' (contains the specific anatomical terms), L1 = the structure + 'anatomy labeled diagram', L2 = parent organ/system sagittal or overview diagram. EVERY query must contain the main organ/structure name from the heading."""
 
 def resolve_figures(d, state):
     """download one figure per distinct topic (dedup by first query); list aligned with d['topics'] (None where nothing passed)."""
@@ -855,7 +857,7 @@ def resolve_figures(d, state):
     from concurrent.futures import ThreadPoolExecutor
     def _g(t):
         qlist = t.get("queries") or [t.get("query", "")]
-        try: return get_figure(state, qlist[0], qlist[1:])
+        try: return get_figure(state, qlist[0], qlist[1:], t.get("heading", ""))
         except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
     with ThreadPoolExecutor(3) as ex: return list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
 
@@ -932,7 +934,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         return verify_questions(d, text)
     def get_figplan():
-        return cached(state, "figflow4"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
+        return cached(state, "figflow5"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
