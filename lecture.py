@@ -902,9 +902,10 @@ def _cheap_filters(c, query):
     if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
     BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock", re.I)
     GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
+    TRUSTED = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray|henry vandyke carter", re.I)   # Flow-style fixed trusted sources
     def score(x):
-        t = x["title"] + " " + x["caption"]
-        return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
+        t = x["title"] + " " + x["caption"] + " " + x.get("author", "")
+        return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
     c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
     if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
         c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
@@ -924,24 +925,21 @@ def get_figure(state, query, alt=(), heading="", article=None):
     need_c = 1 if len(cw) <= 2 else (len(cw) + 1) // 2
     def _anchored(x):
         return len({w[:6] for w in re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())} & cw) >= need_c
-    def go():
+    def go():   # deterministic only (Yusuf 20:36: no per-image AI vetting, fixed trusted sources, fast)
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
-        cands = []
-        try:
-            cands = _vision_pick(pool, heading or query) or []
-        except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr)
-        m = next((x for x in cands if _anchored(x)), None)   # vision pick must still literally match the topic
-        if not m:   # score fallback: top scorer with at least one query-word hit AND the topic anchor
-            m = next((x for x in pool if x["_score"] >= 3 and x["title"] not in USED and _anchored(x) and set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())) & set(re.findall(r"[a-z]{4,}", query.lower()))), None)
+        ok = [x for x in pool if x["title"] not in USED and _anchored(x)]
+        TR = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray|henry vandyke carter", re.I)
+        trusted = [x for x in ok if TR.search(x["title"] + " " + x["caption"] + " " + x.get("author", ""))]
+        m = (trusted or ok or [None])[0]
         print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
         if not m: return {}
         if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig21" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig22" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
