@@ -391,7 +391,11 @@ HARD FIDELITY RULES:
 - Deduplicate repetitions: if the lecturer teaches the same topic 2-3 times (explanation, recap, book read-through), synthesize it ONCE into the cleanest, most complete bullet.
 - Omit prayers, administrative chatter, jokes, and topics the lecturer explicitly deferred to another semester or course - just leave them out, with no "excluded" section.
 - Keep every exam emphasis cue he voices (he called it a written question / MCQ / important / focus on this) as a callout.
-- Concise and scannable: about 35-45 words per minute of lecture.
+- Depth target: 40-50 words per minute of lecture across the notes body (dense, scannable bullets, not prose).
+
+GRANULARITY & COMPLETENESS (all depth comes from the transcript, never from textbooks):
+- Extract EVERY spoken micro-fact: never compress several distinct facts into one generic sentence. Preserve every spoken measurement/range, every synonym pair the lecturer voices (e.g. "orifice/meatus"), every qualifier or variability clause (e.g. "varies depending on ..."), every duct/vessel origin and how it is formed, every male/female analogue, and every anatomical relation (anterior/posterior/embedded/pierces) exactly as stated.
+- For EACH major structure/part use this slot checklist and emit one bullet per slot the lecturer mentioned (prefix the bullet with the slot name, e.g. "Location: ...", "Length: ...", "Features: ...", "Openings/Relations: ...", "Contents: ...", "Sphincter/Clinical: ..."); use nested sub-bullets inside a bullet's text (" - ") for distinct properties (widest / most dilatable / narrowest / least dilatable / dilatations). Silently omit any slot the lecturer did NOT mention.
 
 Output strict JSON only:
 {"title": str,
@@ -407,7 +411,7 @@ Q_PROMPT = '''You are extracting ONLY the high-yield exam questions that the lec
 Output language for questions and answers: English (medical exam style). doctor_quote: exact verbatim Egyptian Arabic copied from the transcript.
 
 RULES:
-1. Extract ONLY 4 to 8 questions where the lecturer gave an explicit emphasis cue (he said an exam cue like "written question", "very important point", "the most important for me", "pay attention", "focus on", or stressed the point repeatedly). Do NOT invent extra questions, MCQs or clinical vignettes he did not discuss.
+1. Extract 5 to 8 questions where the lecturer gave an explicit emphasis cue (he said an exam cue like "written question", "very important point", "the most important for me", "pay attention", "focus on", or stressed the point repeatedly). Cover EVERY distinct emphasized point - never merge two different emphasized points into one question, and never skip one. Do NOT invent extra questions, MCQs or clinical vignettes he did not discuss.
 2. Answer strictly with facts the lecturer stated - no external textbook additions or corrections, no flags, no disclaimers.
 3. For every question, doctor_quote = an EXACT contiguous substring of the transcript (or 2-3 verbatim snippets joined by " ... ") proving the lecturer emphasized this point. Never paraphrase or clean up the quote.
 
@@ -550,9 +554,10 @@ def dedupe_notes(d):
     return dict(d, sections=out)
 
 FIGSEEN = set()
-def render_notes(d, meta, state=None):
+def render_notes(d, meta, embeds=None):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     cheat = []
+    embs = [e for e in (embeds or []) if e[1] and e[0].get("embed_in_notes")]
     for ch in d.get("chapters") or []:
         h += f"<div class=sec><b>{E(str(ch.get('number','')))}</b>{E(ch.get('title',''))}</div>"
         for s in ch.get("sections") or []:
@@ -569,6 +574,12 @@ def render_notes(d, meta, state=None):
                         h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
                 tb = t.get("table")
                 if tb: h += "<table><tr>" + "".join(f"<th>{E(c0)}</th>" for c0 in (tb.get("headers") or tb.get("columns") or [])) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c0)}</td>" for c0 in r) + "</tr>" for r in (tb.get("rows") or [])) + "</table>"
+                for e in list(embs):   # inline figure under the subsection it illustrates (Flow pp. 2-3 style)
+                    if _dws(e[0].get("heading", "")) & _dws(t.get("heading", "")):
+                        h += fig_html(e[1]); embs.remove(e)
+        for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
+            if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
+                h += fig_html(e[1]); embs.remove(e)
     if cheat:   # Flow-style final page: aggregates the callouts, zero new prose
         h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Important Notes</div>"
         for cls, label, it in cheat: h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
@@ -761,46 +772,59 @@ def wiki_images(query):
     return out
 
 USED = set()
-def get_figure(state, query):
+def _fig_search(query):
+    """one ladder level: search, filter, pick, download. Returns figure dict or None."""
+    c = []
+    try: c += wiki_images(query)
+    except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
+    try: c += commons(query, 15)
+    except Exception as e: print("commons failed", str(e)[:80], file=sys.stderr)
+    if not c: return None
+    GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
+    words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
+    if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
+    BAD = re.compile(r"cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock", re.I)
+    GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
+    def score(x):
+        t = x["title"] + " " + x["caption"]
+        return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
+    c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
+    if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
+        c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
+    # English labels only: reject figures whose file name or caption is in another language
+    c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
+    # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
+    c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
+    c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
+    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
+    EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
+    c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis plates pass
+    stem = lambda ws: {w[:5] for w in ws}
+    need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
+    strict = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
+    if strict: c = strict
+    else:   # relaxed fallback: accept a clearly on-topic, well-scored diagram even when the stem overlap is short
+        c = [x for x in c if score(x) >= 5]
+    if not c: return None
+    c.sort(key=lambda x: -score(x))
+    c = [x for x in c if x["title"] not in USED] or c
+    m = c[0]
+    raw = http(urllib.request.Request(m["thumb"], headers=UA))
+    USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
+    return m
+
+def get_figure(state, query, alt=()):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
-    def go():
-        c = []
-        try: c += wiki_images(query)
-        except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
-        try: c += commons(query, 15)
-        except Exception as e: print("commons failed", str(e)[:80], file=sys.stderr)
-        if not c: return None
-        GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
-        words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
-        if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
-        BAD = re.compile(r"cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast", re.I)
-        GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
-        def score(x):
-            t = x["title"] + " " + x["caption"]
-            return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) - (10 if BAD.search(t) else 0)
-        c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
-        if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
-            c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
-        # English labels only: reject figures whose file name or caption is in another language
-        c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
-        # only drawings: png/svg files, or jpg that is explicitly a diagram/illustration from a textbook source; plain jpg files are usually photographs
-        c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]
-        c = [x for x in c if not re.search(r"meatus.*(photo|human)|external urethral orifice|real|actual", x["title"] + " " + x["caption"], re.I)]
-        TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
-        EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
-        c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis plates pass
-        stem = lambda ws: {w[:5] for w in ws}
-        need = max(1, (len(words) + 1) // 2)     # at least half of the specific query words (5-letter stems) must appear in title/caption
-        c = [x for x in c if len(stem(words) & stem(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower()))) >= need]
-        if not c: return None
-        c.sort(key=lambda x: -score(x))
-        c = [x for x in c if x["title"] not in USED] or c
-        m = c[0]
-        raw = http(urllib.request.Request(m["thumb"], headers=UA))
-        USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
-        return m
-    try: return cached(state, "fig13" + query, go)
-    except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
+    qs = [query] + [q for q in (alt or []) if q and q != query]
+    core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
+    core = re.sub(r"\s+", " ", core).strip()
+    if len(core) > 6: qs.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art fallback
+    for q in qs:
+        try:
+            f = cached(state, "fig14" + q, lambda q=q: (_fig_search(q) or {}))   # {} marks a dead level without poisoning a figure
+            if f: return f
+        except Exception as e: print("figure failed", q, str(e)[:100], file=sys.stderr)
+    return None
 
 def fig_html(f, why=""):
     if not f: return ""
@@ -812,28 +836,40 @@ TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specifi
 {"title":str,"topics":[{"heading":str,"query":str}]}
 query rules: a short English Wikimedia-style search phrase for a labelled diagram of that subtopic; it MUST contain the specific anatomical/medical terms of the subtopic (e.g. 'nephron structure diagram', 'renal artery blood supply', 'juxtaglomerular apparatus'); never the bare word 'anatomy' alone."""
 
-FIG_PROMPT = """From the lecture transcript below list the main topics (max 10, lecture order) as JSON only:
-{"title":str,"topics":[{"heading":str,"query":str,"why":str}]}  where why = ONE short English sentence saying what the lecturer actually said or stressed about this topic (so the figure is tied to a real point in the lecture); query = short English Wikimedia-Commons style search phrase for a labelled anatomy/pathology/physiology diagram of that topic. Only topics really covered."""
+FIG_PROMPT = """You are an anatomy textbook figure planner working from a lecture transcript.
+Plan 8 labeled schematic anatomical figures (min 6, max 10) for the lecture's pictures PDF, in lecture order. Flag the 2-4 with the highest spatial value (one per major anatomical region) as embed_in_notes=true - they will also appear inside the notes PDF under their chapter.
+Rules: request ONLY schematic, labeled textbook-style anatomical diagrams (sagittal, coronal, cross-section, schematic overview). NEVER request clinical, cadaver or surgical photographs and NEVER realistic external-genitalia images - clean labeled schematic plates of the pelvis/bladder/urethra ARE wanted. One figure per sub-topic (at most 2 for the single richest sub-topic). Only topics really covered in the lecture.
+Output strict JSON only:
+{"title": str, "topics": [{"heading": str, "chapter": str, "why": str, "embed_in_notes": bool, "queries": ["L0", "L1", "L2"]}]}
+chapter = the major subject the figure belongs to (matching the notes chapter titles, e.g. 'Male Urethra', 'Female Urethra'); why = ONE short English sentence saying what the lecturer actually said or stressed about this topic; queries = English Wikimedia-Commons search phrases: L0 = exact sub-topic + view + 'labeled diagram' (contains the specific anatomical terms), L1 = the structure + 'anatomy labeled diagram', L2 = parent organ/system sagittal or overview diagram."""
 
-def render_pictures(d, state):
-    h = f"<div class=banner>{E(d['title'])}</div>"
-    n = 0; seen = set()
-    from concurrent.futures import ThreadPoolExecutor
-    def _g(t):
-        try: return get_figure(state, t["query"])
-        except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
+def resolve_figures(d, state):
+    """download one figure per distinct topic (dedup by first query); list aligned with d['topics'] (None where nothing passed)."""
     tops, qs = [], set()
-    for t in d["topics"]:   # one figure per distinct query, at most 12 topics (blocks each list their own)
-        k = re.sub(r"\W+", " ", t["query"].lower()).strip()
+    for t in d["topics"]:
+        q0 = (t.get("queries") or [t.get("query", "")])[0]
+        k = re.sub(r"\W+", " ", q0.lower()).strip()
         if k in qs: continue
         qs.add(k); tops.append(t)
-    d = dict(d, topics=tops[:12])
-    with ThreadPoolExecutor(3) as ex: figs = list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+    d["topics"] = tops[:12]
+    from concurrent.futures import ThreadPoolExecutor
+    def _g(t):
+        qlist = t.get("queries") or [t.get("query", "")]
+        try: return get_figure(state, qlist[0], qlist[1:])
+        except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
+    with ThreadPoolExecutor(3) as ex: return list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+
+def render_pictures(d, figs):
+    h = f"<div class=banner>{E(d['title'])}</div>"
+    n = 0; seen = set()
     for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
         n += 1; h += f"<div class=sec><b>{n:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
     return page(d["title"], h), n
+
+FIGGEN = {"male","female","urethra","anatomy","anatomical","part","parts","section","overview","general","diagram","labeled","labelled","human","body","lecture"}
+def _dws(s): return {w for w in re.findall(r"[a-z]{4,}", (s or "").lower())} - FIGGEN
 
 def to_pdf(html_s, out):
     p = pathlib.Path(out).with_suffix(".html"); p.write_text(html_s, encoding="utf-8")
@@ -873,7 +909,7 @@ def main():
         stage(2, "topics")
         d = cached(state, "ptopic2" + a.topic, lambda: llm_json(TOPIC_PROMPT.replace("__NAME__", a.topic), "Only the lecture name is given; produce the subtopic list from the name."))
         d["title"] = a.title or a.topic
-        stage(3, "pictures"); ph, n = render_pictures(d, state)
+        stage(3, "pictures"); figs0 = resolve_figures(d, state); ph, n = render_pictures(d, figs0)
         if not n: print("no pictures found"); sys.exit(3)
         stage(4, "build"); out.mkdir(parents=True, exist_ok=True); to_pdf(ph, out / "pictures.pdf"); print("done"); return
     name = pathlib.Path(a.audio).stem
@@ -888,24 +924,29 @@ def main():
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     def get_notes():
-        d = cached(state, "flow1"+h, lambda: llm_json(NOTES_PROMPT, text))
+        d = cached(state, "flow2"+h, lambda: llm_json(NOTES_PROMPT, text))
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow1audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow2audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
-        d = cached(state, "qflow2"+h, lambda: llm_json(Q_PROMPT, text))
+        d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         return verify_questions(d, text)
+    def get_figplan():
+        return cached(state, "figflow4"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
                 lambda: get_questions(),
-                lambda: (cached(state, "figflow3"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
+                lambda: (get_figplan() if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
+    embeds = None
+    if a.mode in ("notes", "images", "all") and not a.nofigs:
+        plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, embeds), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
-        ph, n = render_pictures(cached(state, "figflow3"+h, lambda: llm_json(FIG_PROMPT, text)), state)
+        ph, n = render_pictures(plan, figs)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
     stage(4, "build")
     print("done", [str(p) for p in out.glob("*.pdf")])
