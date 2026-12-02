@@ -775,6 +775,7 @@ def commons(query, n=10):
     d = json.loads(http(urllib.request.Request(u, headers=UA)))
     out = []
     for p in sorted(d.get("query",{}).get("pages",{}).values(), key=lambda p: p.get("index",99)):
+        if CHROME.search(p["title"]): continue
         ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
         lic = md.get("LicenseShortName",{}).get("value","")
         if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa)\.(png|jpe?g)$", p["title"], re.I): continue
@@ -785,6 +786,8 @@ def commons(query, n=10):
     return out
 
 
+CHROME = re.compile(r"logo|icon|shackle|padlock|question book|commons-|wiktionary|wikidata|wikisource|wikibooks|wikipedia|wikimedia|aardvark|elephant|giraffe|zebra|lion|tiger|panda|leopard|eagle|bird|butterfly|insect|flower|ambox|stub|disambig|crystal |nuvola|OOjs|folder|sound|speaker|camera|portal", re.I)   # Wikipedia chrome/featured-picture junk that article mining picks up
+
 def wiki_images(query):
     """Images used in the top English-Wikipedia articles for the topic (curated, English labels)."""
     base = "https://en.wikipedia.org/w/api.php"
@@ -794,6 +797,7 @@ def wiki_images(query):
     for hit in api(action="query", list="search", srsearch=query, srlimit=2).get("query",{}).get("search",[]):
         d = api(action="query", generator="images", titles=hit["title"], gimlimit=50, prop="imageinfo", iiprop="url|extmetadata|size|mime", iiurlwidth=1000)
         for p in d.get("query",{}).get("pages",{}).values():
+            if CHROME.search(p["title"]): continue
             ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
             if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
             cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
@@ -808,6 +812,7 @@ def wiki_article_images(title):
     d = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(p), headers=UA)))
     out = []
     for p2 in d.get("query",{}).get("pages",{}).values():
+        if CHROME.search(p2["title"]): continue
         ii = (p2.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
         if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p2["title"][5:].rsplit(".",1)[0]
@@ -889,10 +894,11 @@ def commons_raw(q, n=6):
 def commons_vetted(terms):
     """fixed trusted sources only (Gemini consult: OpenStax mirror, Blausen, Gray's 1918, Haggstrom) - schematic-only collections, so no per-image AI gate is needed."""
     out = []
-    Q = [('incategory:"OpenStax_Anatomy_and_Physiology" ' + terms, "OpenStax"),
-         ('intitle:"Blausen" ' + terms + " filetype:bitmap", "Blausen"),
-         ('incategory:"Gray\'s_Anatomy_plates" ' + terms, "Gray"),
-         ('"Mikael Haggstrom" ' + terms + " filetype:bitmap", "Haggstrom")]
+    t3 = " ".join(terms.split()[:3])   # Commons search ANDs every word; long planner phrases return 0 hits
+    Q = [('incategory:"OpenStax_Anatomy_and_Physiology" ' + t3, "OpenStax"),
+         ('intitle:"Blausen" ' + t3 + " filetype:bitmap", "Blausen"),
+         ('incategory:"Gray\'s_Anatomy_plates" ' + t3, "Gray"),
+         ('"Mikael Haggstrom" ' + t3 + " filetype:bitmap", "Haggstrom")]
     for q, src in Q:
         try:
             for x in commons_raw(q): x["vetted"] = src; out.append(x)
@@ -914,6 +920,7 @@ def _fig_pool(query, alt, article):
     core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
     core = re.sub(r"\s+", " ", core).strip()
     levels = [query] + [a for a in (alt or []) if a and a != query]
+    if core and core.lower() != query.lower(): levels.append(core)   # core terms only: Commons ANDs every word, so long planner phrases starve
     if len(core) > 6: levels.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art
     for q in levels:
         try: add(commons_vetted(q))
@@ -921,8 +928,9 @@ def _fig_pool(query, alt, article):
         try: add(wiki_images(q))
         except Exception as e: print("wiki failed", str(e)[:60], file=sys.stderr)
         if len(pools) >= 8: break
-    if len(pools) < 3:   # last resort: generic Commons diagram search
-        for q in levels[:2]:
+    if len(pools) < 3:   # last resort: generic Commons diagram search on core terms
+        for q in [core, " ".join(core.split()[:2])]:
+            if not q: continue
             try: add(commons(q, 12))
             except Exception as e: print("commons failed", str(e)[:60], file=sys.stderr)
     return pools
@@ -980,7 +988,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig27" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig28" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
