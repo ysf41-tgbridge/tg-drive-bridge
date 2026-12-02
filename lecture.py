@@ -957,7 +957,7 @@ def _cheap_filters(c, query):
     c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # self-catheterization/condom-catheter illustrations are realistic genital-subject depictions (Yusuf's standing rule)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
-    c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis/bladder plates pass
+    c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia (title says the subject) and nothing explicit anywhere; a urethra-course plate whose caption merely mentions the penis passes
     for x in c: x["_score"] = score(x)
     c.sort(key=lambda x: -x["_score"])
     return c
@@ -967,9 +967,13 @@ def get_figure(state, query, alt=(), heading="", article=None):
     ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
     cw = {w[:6] for w in re.findall(r"[a-z]{4,}", ((heading or "") + " " + query).lower())} - ANCHOR_GEN
     need_c = 1   # one distinctive topic stem is enough to kill unrelated junk (brain/heart/embryo plates share zero); tighter thresholds starved good general plates
+    PLATE = re.compile(r"gray ?\d{3,4}|blausen|openstax|haggstrom|servier", re.I)   # known plate-series naming: descriptive titles must anchor harder, plate numbers anchor via caption
     def _anchored(x):
-        return len({w[:6] for w in re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())} & cw) >= need_c
+        to = len({w[:6] for w in re.findall(r"[a-z]{4,}", x["title"].lower())} & cw)
+        co = len({w[:6] for w in re.findall(r"[a-z]{4,}", x["caption"].lower())} & cw)
+        return to >= 1 or co >= 2 or (co >= 1 and bool(PLATE.search(x["title"] + " " + x.get("author", ""))))
     def go():   # deterministic only (Yusuf 20:36: no per-image AI vetting, fixed trusted sources, fast)
+        print(f"fig topic '{heading}': article={article} q={query} alt={list(alt or [])}", flush=True)
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
@@ -978,17 +982,16 @@ def get_figure(state, query, alt=(), heading="", article=None):
             return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
         ok = [x for x in pool if x["title"] not in USED and not _dup(x["title"])]
         anchored = [x for x in ok if _anchored(x)]
-        trusted = [x for x in anchored if x.get("vetted")] or [x for x in ok if x.get("vetted")]   # anchored first; if anchoring starved the pool, trust the fixed vetted source collections (OpenStax/Blausen/Gray's/Haggstrom category tags) over title wording
-        print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)} trusted {len(trusted)}", flush=True)
+        print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)}", flush=True)
         for x in ok[:8]: print(f"   cand vetted={x.get('vetted','-')} anchored={_anchored(x)} :: {x['title'][:80]}", flush=True)
-        m = (trusted or anchored or [None])[0]
+        m = (anchored or [None])[0]
         print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
         if not m: return {}
         if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig28" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig29" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
