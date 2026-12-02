@@ -112,15 +112,27 @@ def call(model, parts, cfg=None, tries=5):
         except (KeyError, IndexError): time.sleep(5)
     raise RuntimeError("retries exhausted on " + model)
 
+def _shrink(b64, mime, maxpx=640):
+    """downscale an image for vision APIs: big base64 payloads blow Groq's per-request size limit (429 'request too large')."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+        im.thumbnail((maxpx, maxpx))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=75)
+        return base64.b64encode(buf.getvalue()).decode(), "image/jpeg"
+    except Exception:
+        return b64, mime
+
 def groq_vision(prompt, images):
-    """one batched vision call on Groq's Llama-4 vision models (separate quota from Gemini). images = list of (b64, mime)."""
+    """one batched vision call on Groq's vision model (separate quota from Gemini). images = list of (b64, mime)."""
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     content = [{"type": "text", "text": prompt}]
     for b64, mime in images:
         content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     last = None
-    for m in ("qwen/qwen3.8-27b", "qwen/qwen3.6-27b"):   # llama-4 scout/maverick retired on Groq in 2026; qwen3.x-27b is the current multimodal line
+    for m in ("qwen/qwen3.8-27b",):   # llama-4 scout/maverick retired on Groq in 2026; qwen3.8-27b is the current multimodal line (3.6 never existed)
         body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_completion_tokens": 6000, "response_format": {"type": "json_object"}}
         for i in range(3):
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
@@ -145,16 +157,22 @@ def gemini_vision(prompt, images):
         parts.append({"inlineData": {"mimeType": mime, "data": b64}})
     VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
     last = None
-    for m in VCHAIN[:6]:
-        try:
-            return call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
-        except Exception as e:
-            last = f"{m} {str(e)[:80]}"; print("gemini vision model failed:", last, flush=True)
+    for m in VCHAIN[:4]:
+        for att in range(3):
+            try:
+                return call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
+            except Exception as e:
+                last = f"{m} {str(e)[:80]}"; print("gemini vision model failed:", last, flush=True)
+                if "overload" in str(e).lower() or "503" in str(e): time.sleep(20 + 15 * att); continue   # peak-hours overload is transient: wait it out
+                break
     raise RuntimeError("gemini vision failed: " + str(last))
 
 def vision_selftest():
     """CI smoke test for the gate's vision providers (bridge action=visiontest)."""
-    px = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    import io
+    from PIL import Image
+    buf = io.BytesIO(); Image.new("RGB", (64, 64), (200, 200, 200)).save(buf, "PNG")   # qwen3.8 rejects images under 32px: the old 1x1 probe made every test fail
+    px = base64.b64encode(buf.getvalue()).decode()
     for name, fn in (("groq", groq_vision), ("gemini", gemini_vision)):
         try:
             t = fn('This is a connectivity test. Reply with JSON only: {"ok": true, "provider": "' + name + '"}', [(px, "image/png")])
@@ -868,19 +886,13 @@ def _vision_pick(pool, topic):
     t = None
     try:
         t = groq_vision(prompt + "\nReturn JSON: {\"scores\": [{\"i\": 1, \"safe\": true, \"quality\": true, \"relevance\": 4, \"caption\": \"...\"}]}",
-                        [(base64.b64encode(x["_raw"]).decode(), "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg") for x in imgs])
+                        [_shrink(base64.b64encode(x["_raw"]).decode(), "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg") for x in imgs])
     except Exception as e: print("groq vision unavailable, using gemini:", str(e)[:100], file=sys.stderr)
     if t is None:
-        parts = [{"text": prompt}]
-        for i, x in enumerate(imgs, 1):
-            parts.append({"text": f"Image {i}:"})
-            parts.append({"inlineData": {"mimeType": "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg", "data": base64.b64encode(x["_raw"]).decode()}})
-        VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
-        for m in VCHAIN[:6]:
-            try:
-                t = call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
-                break
-            except Exception as e: print("vision failed", m, str(e)[:80], file=sys.stderr)
+        try:
+            t = gemini_vision(prompt + "\nImages are shown in order 1..n. Return JSON: {\"scores\": [{\"i\": 1, \"safe\": true, \"quality\": true, \"relevance\": 4, \"caption\": \"...\"}]}",
+                              [_shrink(base64.b64encode(x["_raw"]).decode(), "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg") for x in imgs])
+        except Exception as e: print("gemini vision unavailable too:", str(e)[:100], file=sys.stderr)
     if t is None: return []
     t = t.strip()
     if t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
@@ -1023,7 +1035,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig34" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig35" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1078,7 +1090,7 @@ def _final_gate(topics, figs, state):
         for c0 in range(0, len(pairs), 3):   # qwen3.x vision: max 3 images per request
             chunk = pairs[c0:c0 + 3]
             prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(chunk, 1))
-            imgs = [(f["b64"], f["mime"]) for _, _, f in chunk]
+            imgs = [_shrink(f["b64"], f["mime"]) for _, _, f in chunk]
             full = prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}'
             try: raw = groq_vision(full, imgs)
             except Exception as e:
@@ -1087,9 +1099,9 @@ def _final_gate(topics, figs, state):
             for x in json.loads(raw).get("verdicts", []):
                 verdicts.append({"i": int(x.get("i", 0)) + c0, "genital": x.get("genital"), "match": x.get("match")})
         return json.dumps({"verdicts": verdicts})
-    APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # visually inspected and approved by main/me for THESE topics; fail-closed fallback when no vision provider is up
+    APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # fail-closed whitelist: only these file+topic-regex pairs may pass when no vision provider is reachable
     try:
-        key = "gate4" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate5" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
         raw = cached(state, key, go)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
         out = list(figs)
