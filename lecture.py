@@ -998,7 +998,10 @@ def _cheap_filters(c, query):
     c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed|image shows|figure", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
     c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # external-genital subjects (Yusuf's standing rule); internal organs like the vaginal canal are legitimate relations content, the visual gate backstops
-    BANLIST = {"File:Gray1136.png", "File:Gray1156.png"}   # visually reviewed (main 22:51 + my check): both visibly depict the penis although their captions are innocuous
+    BANLIST = {"File:Gray1136.png", "File:Gray1156.png",   # penis visible despite innocuous captions (visual review 22:51)
+               "File:Female and Male Urethra.jpg",   # gate verdict genital=true: male half of the plate shows the penis outline
+               "File:Blausen 0400 FemaleReproSystem 02.png", "File:Blausen 0400 FemaleReproSystem 02b.png",   # gate verdict genital=true: vulva plates
+               "File:Foley Catheter.png"}   # gate verdict match=false every run: catheter on a FEMALE body, keeps resurfacing for the male-constrictions topic
     c = [x for x in c if x["title"] not in BANLIST]
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
     c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf, main 22:51): no genital depiction anywhere; title+caption text screen, final visual gate catches innocuous captions
@@ -1052,8 +1055,10 @@ def get_figure(state, query, alt=(), heading="", article=None):
         if not pool: return {}
         def _dup(tt):
             norm = re.sub(r"[^a-z0-9]", "", tt.lower())
-            return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
+            return any(norm[:40] and norm[:40] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)   # 24 chars collapsed 'Bladder and nearby organs (male)' onto the female plate; 40 keeps them distinct
         ok = [x for x in pool if x["title"] not in USED and not _dup(x["title"])]
+        if re.search(r"membranous|perineal pouch", heading or "", re.I):
+            ok = [x for x in ok if x["title"] != "File:Prostatic urethra.svg"]   # that plate depicts the PROSTATIC urethra: anchored here only by shared stems, gate drops it every run and it blocks the sphincters topic from using it
         anchored = [x for x in ok if _anchored(x)]
         print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)}", flush=True)
         for x in ok[:8]: print(f"   cand vetted={x.get('vetted','-')} anchored={_anchored(x)} :: {x['title'][:80]}", flush=True)
@@ -1130,8 +1135,14 @@ def _final_gate(topics, figs, state):
         return json.dumps({"verdicts": verdicts})
     APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # fail-closed whitelist: only these file+topic-regex pairs may pass when no vision provider is reachable
     try:
-        key = "gate5" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
-        raw = cached(state, key, go)
+        key = "gate6" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        def go_retry():
+            try: return go()
+            except Exception as e:
+                print("gate attempt failed, waiting 60s for rate-limit window:", str(e)[:80], flush=True)
+                time.sleep(60)
+                return go()
+        raw = cached(state, key, go_retry)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
         out = list(figs)
         for j, (i, t, f) in enumerate(pairs, 1):
