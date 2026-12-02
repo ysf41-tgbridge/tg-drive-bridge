@@ -247,11 +247,13 @@ async def main():
             if it["kind"] == "pictures":
                 fails += run_pictures(it["name"], it["chat_id"]); continue
             if it["kind"] == "fetch":
-                pf, _ = pending_files()
-                docs = [x for x in pf if x["kind"] == "document"]
-                if not docs:
-                    log("fetch: no pending document"); fails += 1; continue
-                tgt = max(docs, key=lambda x: x["msg_id"])
+                cid = 8445952884; tgt = None
+                ms = await client.get_messages(cid, ids=list(range(2022, 2100)))
+                for mm in ms:
+                    if mm and mm.media and mm.file and (mm.file.ext or "").lower() == ".pdf" and mm.sender_id in ALLOWED:
+                        tgt = {"chat_id": cid, "msg_id": mm.id}
+                if not tgt:
+                    log("fetch: no pdf found in ids 2022-2099"); fails += 1; continue
                 it.update(chat_id=tgt["chat_id"], msg_id=tgt["msg_id"])
                 log("fetch target msg", tgt["msg_id"])
             msg = await client.get_messages(it["chat_id"], ids=it["msg_id"])
