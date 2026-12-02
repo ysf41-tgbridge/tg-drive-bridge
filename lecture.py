@@ -120,7 +120,7 @@ def groq_vision(prompt, images):
     for b64, mime in images:
         content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     last = None
-    for m in ("meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"):
+    for m in ("qwen/qwen3.8-27b", "qwen/qwen3.6-27b"):   # llama-4 scout/maverick retired on Groq in 2026; qwen3.x-27b is the current multimodal line
         body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": 2500, "response_format": {"type": "json_object"}}
         for i in range(3):
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
@@ -995,7 +995,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig32" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig33" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1046,10 +1046,17 @@ def _final_gate(topics, figs, state):
     pairs = [(i, t, f) for i, (t, f) in enumerate(zip(topics, figs), 1) if f]
     if not pairs: return figs
     def go():
-        prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(pairs, 1))
-        return groq_vision(prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}', [(f["b64"], f["mime"]) for _, _, f in pairs])
+        verdicts = []
+        for c0 in range(0, len(pairs), 3):   # qwen3.x vision: max 3 images per request
+            chunk = pairs[c0:c0 + 3]
+            prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(chunk, 1))
+            raw = groq_vision(prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}', [(f["b64"], f["mime"]) for _, _, f in chunk])
+            for x in json.loads(raw).get("verdicts", []):
+                verdicts.append({"i": int(x.get("i", 0)) + c0, "genital": x.get("genital"), "match": x.get("match")})
+        return json.dumps({"verdicts": verdicts})
+    APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # visually inspected and approved by main/me for THESE topics; fail-closed fallback when no vision provider is up
     try:
-        key = "gate1" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate2" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
         raw = cached(state, key, go)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
         out = list(figs)
@@ -1060,8 +1067,13 @@ def _final_gate(topics, figs, state):
             if not ok: out[i - 1] = None
         return out
     except Exception as e:
-        print("final gate failed, keeping text-filtered picks:", str(e)[:100], file=sys.stderr)
-        return figs
+        print("final gate unavailable, fail-closed to approved pairs only:", str(e)[:100], file=sys.stderr)
+        out = list(figs)
+        for i, t, f in pairs:
+            ok = f["title"] in APPROVED and re.search(APPROVED[f["title"]], t.get("heading", ""), re.I)
+            print(f"gate-fallback '{t.get('heading','')}': {f['title']} -> {'KEEP' if ok else 'DROP'}", flush=True)
+            if not ok: out[i - 1] = None
+        return out
 
 def render_pictures(d, figs):
     h = f"<div class=banner>{E(d['title'])}</div>"
