@@ -872,6 +872,33 @@ def _vision_pick(pool, topic):
     ranked.sort(key=lambda x: -x[0])
     return [x[1] for x in ranked]
 
+def commons_raw(q, n=6):
+    u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":q,"gsrlimit":n,
+        "prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
+    d = json.loads(http(urllib.request.Request(u, headers=UA)))
+    out = []
+    for p in sorted(d.get("query",{}).get("pages",{}).values(), key=lambda p: p.get("index",99)):
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
+        lic = md.get("LicenseShortName",{}).get("value","")
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
+        cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
+        out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
+                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
+    return out
+
+def commons_vetted(terms):
+    """fixed trusted sources only (Gemini consult: OpenStax mirror, Blausen, Gray's 1918, Haggstrom) - schematic-only collections, so no per-image AI gate is needed."""
+    out = []
+    Q = [('incategory:"OpenStax_Anatomy_and_Physiology" ' + terms, "OpenStax"),
+         ('intitle:"Blausen" ' + terms + " filetype:bitmap", "Blausen"),
+         ('incategory:"Gray\'s_Anatomy_plates" ' + terms, "Gray"),
+         ('"Mikael Haggstrom" ' + terms + " filetype:bitmap", "Haggstrom")]
+    for q, src in Q:
+        try:
+            for x in commons_raw(q): x["vetted"] = src; out.append(x)
+        except Exception as e: print("vetted search failed", src, str(e)[:60], file=sys.stderr)
+    return out
+
 def _fig_pool(query, alt, article):
     """progressive candidate pool: curated article first, then search levels until enough candidates."""
     pools, seen = [], set()
@@ -889,11 +916,15 @@ def _fig_pool(query, alt, article):
     levels = [query] + [a for a in (alt or []) if a and a != query]
     if len(core) > 6: levels.append(core + " Gray anatomy plate")   # L3: Gray's 1918 public-domain line art
     for q in levels:
+        try: add(commons_vetted(q))
+        except Exception as e: print("vetted failed", str(e)[:60], file=sys.stderr)
         try: add(wiki_images(q))
         except Exception as e: print("wiki failed", str(e)[:60], file=sys.stderr)
-        try: add(commons(q, 12))
-        except Exception as e: print("commons failed", str(e)[:60], file=sys.stderr)
         if len(pools) >= 8: break
+    if len(pools) < 3:   # last resort: generic Commons diagram search
+        for q in levels[:2]:
+            try: add(commons(q, 12))
+            except Exception as e: print("commons failed", str(e)[:60], file=sys.stderr)
     return pools
 
 def _cheap_filters(c, query):
@@ -905,13 +936,16 @@ def _cheap_filters(c, query):
     TRUSTED = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray|henry vandyke carter", re.I)   # Flow-style fixed trusted sources
     def score(x):
         t = x["title"] + " " + x["caption"] + " " + x.get("author", "")
-        return len(words & set(re.findall(r"[a-z]{4,}", t.lower()))) + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
+        tl = t.lower()
+        phrase = 4.0 if re.sub(r"\s+", " ", query.lower().replace(" labeled diagram", "")).strip() and re.sub(r"\s+", " ", query.lower().replace(" labeled diagram", "")).strip()[:30] in tl else 0.0
+        src_bonus = 3.0 if x.get("vetted") in ("OpenStax",) else 2.5 if x.get("vetted") == "Blausen" else 2.0 if x.get("vetted") in ("Gray", "Haggstrom") else 0.0
+        return 2.0 * len(words & set(re.findall(r"[a-z]{4,}", tl))) + phrase + src_bonus + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
     c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
     if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
         c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
-    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)", re.I)
+    TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath", re.I)   # self-catheterization illustrations are realistic genital-subject depictions (Yusuf's standing rule)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
     c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia and nothing explicit; standard urethra/pelvis/bladder plates pass
     for x in c: x["_score"] = score(x)
@@ -942,7 +976,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig23" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig24" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
