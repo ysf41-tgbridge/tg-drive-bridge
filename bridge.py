@@ -277,6 +277,7 @@ async def main():
             if it.get("action") == "fetch":      # lab artifact copy for the operator; no Telegram send
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 shutil.copy2(path, os.path.join(out, name))
+                continue
             if it.get("action") == "lab":      # test run: no Telegram messages, no Drive upload; PDFs stay in tout/ for the workflow artifact
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 src = os.path.join(out, name); os.replace(path, src)
