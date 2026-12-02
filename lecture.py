@@ -753,7 +753,7 @@ def commons(query, n=10):
         ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
         lic = md.get("LicenseShortName",{}).get("value","")
         if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa)\.(png|jpe?g)$", p["title"], re.I): continue
-        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 500 or not OKLIC.match(lic): continue
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
         out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
                     "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
@@ -770,16 +770,33 @@ def wiki_images(query):
         d = api(action="query", generator="images", titles=hit["title"], gimlimit=50, prop="imageinfo", iiprop="url|extmetadata|size|mime", iiurlwidth=1000)
         for p in d.get("query",{}).get("pages",{}).values():
             ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
-            if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
+            if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
             cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
             out.append({"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": hit["title"],
                         "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
     return out
 
+def wiki_article_images(title):
+    """Images of ONE named English-Wikipedia article (planner-curated pool)."""
+    base = "https://en.wikipedia.org/w/api.php"
+    p = {"action":"query","generator":"images","titles":title,"gimlimit":50,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"}
+    d = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(p), headers=UA)))
+    out = []
+    for p2 in d.get("query",{}).get("pages",{}).values():
+        ii = (p2.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or ii.get("width",0) < 400 or not OKLIC.match(lic): continue
+        cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p2["title"][5:].rsplit(".",1)[0]
+        out.append({"title": p2["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": title,
+                    "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
+    return out
+
 USED = set()
-def _fig_search(query, core=()):
+def _fig_search(query, core=(), article=None):
     """one ladder level: search, filter, pick, download. Returns figure dict or None. core = topic's distinctive stems that must appear in the figure's title/caption."""
     c = []
+    if article:
+        try: c += wiki_article_images(article)
+        except Exception as e: print("article mine failed", article, str(e)[:80], file=sys.stderr)
     try: c += wiki_images(query)
     except Exception as e: print("wiki failed", str(e)[:80], file=sys.stderr)
     try: c += commons(query, 15)
@@ -818,7 +835,7 @@ def _fig_search(query, core=()):
     USED.add(m["title"]); m["b64"] = base64.b64encode(raw).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
     return m
 
-def get_figure(state, query, alt=(), heading=""):
+def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
     qs = [query] + [q for q in (alt or []) if q and q != query]
     core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
@@ -828,7 +845,7 @@ def get_figure(state, query, alt=(), heading=""):
     cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or core).lower())} - ANCHOR_GEN
     for q in qs:
         try:
-            f = cached(state, "fig15" + q + "|" + " ".join(sorted(cw)), lambda q=q: (_fig_search(q, cw) or {}))   # {} marks a dead level without poisoning a figure
+            f = cached(state, "fig16" + q + "|" + " ".join(sorted(cw)), lambda q=q: (_fig_search(q, cw, article) or {}))   # {} marks a dead level without poisoning a figure
             if f: return f
         except Exception as e: print("figure failed", q, str(e)[:100], file=sys.stderr)
     return None
@@ -847,7 +864,8 @@ FIG_PROMPT = """You are an anatomy textbook figure planner working from a lectur
 Plan 8 labeled schematic anatomical figures (min 6, max 10) for the lecture's pictures PDF, in lecture order. Flag the 2-4 with the highest spatial value (one per major anatomical region) as embed_in_notes=true - they will also appear inside the notes PDF under their chapter.
 Rules: request ONLY schematic, labeled textbook-style anatomical diagrams (sagittal, coronal, cross-section, schematic overview). NEVER request clinical, cadaver or surgical photographs and NEVER realistic external-genitalia images - clean labeled schematic plates of the pelvis/bladder/urethra ARE wanted. One figure per sub-topic (at most 2 for the single richest sub-topic). Only topics really covered in the lecture.
 Output strict JSON only:
-{"title": str, "topics": [{"heading": str, "chapter": str, "why": str, "embed_in_notes": bool, "queries": ["L0", "L1", "L2"]}]}
+{"title": str, "topics": [{"heading": str, "chapter": str, "why": str, "embed_in_notes": bool, "article": str, "queries": ["L0", "L1", "L2"]}]}
+article = the single English Wikipedia article most likely to contain a labeled diagram of this topic (e.g. "Urethral sphincters", "Prostate", "Urinary bladder", "Perineum"); pick real article titles only.
 chapter = the major subject the figure belongs to (matching the notes chapter titles, e.g. 'Male Urethra', 'Female Urethra'); why = ONE short English sentence saying what the lecturer actually said or stressed about this topic; queries = English Wikimedia-Commons search phrases: L0 = exact sub-topic + view + 'labeled diagram' (contains the specific anatomical terms), L1 = the structure + 'anatomy labeled diagram', L2 = parent organ/system sagittal or overview diagram. EVERY query must contain the main organ/structure name from the heading."""
 
 def resolve_figures(d, state):
@@ -862,7 +880,7 @@ def resolve_figures(d, state):
     from concurrent.futures import ThreadPoolExecutor
     def _g(t):
         qlist = t.get("queries") or [t.get("query", "")]
-        try: return get_figure(state, qlist[0], qlist[1:], t.get("heading", ""))
+        try: return get_figure(state, qlist[0], qlist[1:], t.get("heading", ""), t.get("article"))
         except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
     with ThreadPoolExecutor(3) as ex: return list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
 
@@ -939,7 +957,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         return verify_questions(d, text)
     def get_figplan():
-        return cached(state, "figflow5"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
+        return cached(state, "figflow6"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
