@@ -1069,7 +1069,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig36" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig37" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1135,7 +1135,7 @@ def _final_gate(topics, figs, state):
         return json.dumps({"verdicts": verdicts})
     APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # fail-closed whitelist: only these file+topic-regex pairs may pass when no vision provider is reachable
     try:
-        key = "gate6" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate7" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
         def go_retry():
             try: return go()
             except Exception as e:
