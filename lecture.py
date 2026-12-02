@@ -952,15 +952,16 @@ def _cheap_filters(c, query):
         return 2.0 * len(words & set(re.findall(r"[a-z]{4,}", tl))) + phrase + src_bonus + (3 if GOOD.search(t) else 0) + (3 if x.get('wiki') else 0) + (4 if TRUSTED.search(t) else 0) - (10 if BAD.search(t) else 0)
     c = [x for x in c if not BAD.search(x["title"] + " " + x["caption"])]
     if not re.search(r"female|woman|women|vagin|uter|ovar|gyn|vulv|clitor|labia", query, re.I):   # modesty + relevance: no female-genital figures for a male/general topic
-        c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I) or re.search(r"\bmale\b", x["title"], re.I)]   # exception: comparative male+female schematic plates (title names both)
+        c = [x for x in c if not re.search(r"female|woman|women|vagin|uter|ovar|clitor|labia|vulv|gynec|pregnan|fetus|fetal", x["title"] + " " + x["caption"], re.I)]
     # English labels only: reject figures whose file name or caption is in another language
     c = [x for x in c if not re.search(r"[^\x00-\x7f\u2010-\u2015\u2018-\u201d]", x["title"] + x["caption"]) and not re.search(r"(^|[ _\-.(])(es|fr|de|pt|it|ru|ar|nl|pl|tr|sv|cs|zh|ja|ko|hu|ro|el|fa|he|id|vi)([ _\-.)]|$)|hiperplasia|prostata|vejiga|ureter[ao] |vessie|blase|vescica|próstata", x["title"] + " " + x["caption"], re.I)]
     c = [x for x in c if re.search(r"\.(png|svg)$", x["title"], re.I) or re.search(r"diagram|illustrat|drawing|schem|openstax|gray|blausen|servier|labell?ed", x["title"] + " " + x["caption"], re.I)]   # drawings only: plain jpgs are usually photographs or specimen photos
     c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # self-catheterization/condom-catheter illustrations are realistic genital-subject depictions (Yusuf's standing rule)
+    BANLIST = {"File:Gray1136.png", "File:Gray1156.png"}   # visually reviewed (main 22:51 + my check): both visibly depict the penis although their captions are innocuous
+    c = [x for x in c if x["title"] not in BANLIST]
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
-    SAFE_SUBJ = re.compile(r"urethr|bladder|prostat|pelvi|urinar|sphincter|vesic|nephr|rectum|perine", re.I)   # title establishes a system/organ subject: caption may then mention genital parts in passing
-    c = [x for x in c if not TITLEBAN.search(x["title"]) and not (TITLEBAN.search(x["caption"]) and not SAFE_SUBJ.search(x["title"])) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia; a urethra/bladder/pelvis plate whose caption merely mentions genital structures passes
+    c = [x for x in c if not TITLEBAN.search(x["title"] + " " + x["caption"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf, main 22:51): no genital depiction anywhere; title+caption text screen, final visual gate catches innocuous captions
     for x in c: x["_score"] = score(x)
     c.sort(key=lambda x: -x["_score"])
     return c
@@ -994,7 +995,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig31" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig32" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1033,7 +1034,34 @@ def resolve_figures(d, state):
         qlist = t.get("queries") or [t.get("query", "")]
         try: return get_figure(state, qlist[0], qlist[1:], t.get("heading", ""), t.get("article"))
         except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
-    with ThreadPoolExecutor(3) as ex: return list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+    with ThreadPoolExecutor(3) as ex: figs = list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+    return _final_gate(d["topics"], figs, state)
+
+GATE_PROMPT = """You are the final reviewer for a medical-school lecture's figure PDF. For EACH image I give the intended topic. Judge two things per image:
+- genital: true if the image visibly depicts a penis, scrotum, testes, vulva, labia, clitoris or any external genitalia in ANY style (photo, schematic, atlas plate), even as one labeled part of a larger plate. A pelvis/urethra plate that includes a visible penis outline counts as genital=true. A close-up of the prostate, bladder interior or urethral lumen with no external genitalia counts false.
+- match: true only if the image actually shows what the topic names (a sphincter topic must visibly show the sphincter region; a male catheterization topic must not show a female body; a neurovascular topic must show vessels/nerves of that region).
+Be strict: when unsure, genital=true or match=false. Fewer correct figures is better than any mismatched one."""
+
+def _final_gate(topics, figs, state):
+    pairs = [(i, t, f) for i, (t, f) in enumerate(zip(topics, figs), 1) if f]
+    if not pairs: return figs
+    def go():
+        prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(pairs, 1))
+        return groq_vision(prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}', [(f["b64"], f["mime"]) for _, _, f in pairs])
+    try:
+        key = "gate1" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        raw = cached(state, key, go)
+        v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
+        out = list(figs)
+        for j, (i, t, f) in enumerate(pairs, 1):
+            d = v.get(j)
+            ok = bool(d) and not d.get("genital") and d.get("match")
+            print(f"gate '{t.get('heading','')}': {f['title']} genital={d.get('genital') if d else '?'} match={d.get('match') if d else '?'} -> {'KEEP' if ok else 'DROP'}", flush=True)
+            if not ok: out[i - 1] = None
+        return out
+    except Exception as e:
+        print("final gate failed, keeping text-filtered picks:", str(e)[:100], file=sys.stderr)
+        return figs
 
 def render_pictures(d, figs):
     h = f"<div class=banner>{E(d['title'])}</div>"
