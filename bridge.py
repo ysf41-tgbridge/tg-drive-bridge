@@ -1,6 +1,6 @@
 """Pull files sent to a Telegram bot (up to 2 GB, via MTProto) and upload them to Google Drive.
 Runs once per invocation (scheduled by GitHub Actions)."""
-import hashlib, asyncio, os, sys, time, json, re, glob, subprocess, pathlib, requests
+import hashlib, asyncio, os, sys, time, json, re, glob, subprocess, pathlib, requests, shutil
 from telethon import TelegramClient
 
 API_ID = int(os.environ["TG_API_ID"])
@@ -223,6 +223,8 @@ def dispatched_items():
     c, m = os.environ.get("CHAT_ID", "").strip(), os.environ.get("MSG_ID", "").strip()
     if os.environ.get("ACTION") == "pictures" and c and os.environ.get("NAME", "").strip():
         return [{"update_id": None, "chat_id": int(c), "kind": "pictures", "name": os.environ["NAME"].strip()[:120]}], None
+    if os.environ.get("ACTION") == "fetch":      # grab the newest pending document, copy to artifact, then process it normally (no ack change)
+        return [{"update_id": None, "chat_id": None, "msg_id": None, "kind": "fetch", "action": "fetch"}], None
     if c and m:
         return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch", "action": os.environ.get("ACTION", "file"), "mode": os.environ.get("MODE", "")}], None
     return None
@@ -244,6 +246,14 @@ async def main():
         try:
             if it["kind"] == "pictures":
                 fails += run_pictures(it["name"], it["chat_id"]); continue
+            if it["kind"] == "fetch":
+                pf, _ = pending_files()
+                docs = [x for x in pf if x["kind"] == "document"]
+                if not docs:
+                    log("fetch: no pending document"); fails += 1; continue
+                tgt = max(docs, key=lambda x: x["msg_id"])
+                it.update(chat_id=tgt["chat_id"], msg_id=tgt["msg_id"])
+                log("fetch target msg", tgt["msg_id"])
             msg = await client.get_messages(it["chat_id"], ids=it["msg_id"])
             if not msg or not msg.media:
                 alt = await client.get_messages(None, ids=it["msg_id"])
@@ -262,6 +272,9 @@ async def main():
             t0 = time.time()
             path = await client.download_media(msg, file=os.path.join("dl", f"{it['msg_id']}_{name}"))
             log(f"downloaded in {time.time()-t0:.0f}s, {os.path.getsize(path)} bytes")
+            if it.get("action") == "fetch":      # lab artifact copy for the operator; no Telegram send
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                shutil.copy2(path, os.path.join(out, name))
             if it.get("action") == "lab":      # test run: no Telegram messages, no Drive upload; PDFs stay in tout/ for the workflow artifact
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 src = os.path.join(out, name); os.replace(path, src)
