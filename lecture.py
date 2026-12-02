@@ -814,7 +814,8 @@ def _vision_pick(pool, topic):
         parts.append({"text": f"Image {i}:"})
         parts.append({"inlineData": {"mimeType": "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg", "data": base64.b64encode(x["_raw"]).decode()}})
     t = None
-    for m in TEXT_CHAIN[:6]:
+    VCHAIN = [m for m in TEXT_CHAIN if "lite" not in m]
+    for m in VCHAIN[:6]:
         try:
             t = call(m, parts, {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 2500}, tries=2)
             break
@@ -828,17 +829,18 @@ def _vision_pick(pool, topic):
     def _dup(tt):
         norm = re.sub(r"[^a-z0-9]", "", tt.lower())
         return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
-    best, bs = None, -1
+    ranked = []
     for sc in d.get("scores") or []:
         try: i = int(sc.get("i", 0)) - 1
         except Exception: continue
         if not (0 <= i < len(imgs)): continue
         if not sc.get("safe") or not sc.get("quality"): continue
         r = sc.get("relevance", 0) or 0
-        if r >= 3 and r > bs and imgs[i]["title"] not in USED and not _dup(imgs[i]["title"]):
-            best, bs = imgs[i], r
+        if r >= 3 and imgs[i]["title"] not in USED and not _dup(imgs[i]["title"]):
             if sc.get("caption"): imgs[i]["caption"] = sc["caption"]
-    return best, 0 if best else -1
+            ranked.append((r, imgs[i]))
+    ranked.sort(key=lambda x: -x[0])
+    return [x[1] for x in ranked]
 
 def _fig_pool(query, alt, article):
     """progressive candidate pool: curated article first, then search levels until enough candidates."""
@@ -868,7 +870,7 @@ def _cheap_filters(c, query):
     GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
     words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
     if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
-    BAD = re.compile(r"cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock", re.I)
+    BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock", re.I)
     GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
     def score(x):
         t = x["title"] + " " + x["caption"]
@@ -887,23 +889,30 @@ def _cheap_filters(c, query):
 
 def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
+    ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
+    cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or query).lower())} - ANCHOR_GEN
+    need_c = 1 if len(cw) <= 2 else (len(cw) + 1) // 2
+    def _anchored(x):
+        return len({w[:6] for w in re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())} & cw) >= need_c
     def go():
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
+        cands = []
         try:
-            m, _ = _vision_pick(pool, heading or query)
+            cands = _vision_pick(pool, heading or query) or []
         except QuotaPause: raise
-        except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr); m = None
-        if not m:   # score fallback: top scorer with at least one query-word hit
-            m = next((x for x in pool if x["_score"] >= 3 and x["title"] not in USED and set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())) & set(re.findall(r"[a-z]{4,}", query.lower()))), None)
+        except Exception as e: print("vision gate failed, using score fallback", str(e)[:60], file=sys.stderr)
+        m = next((x for x in cands if _anchored(x)), None)   # vision pick must still literally match the topic
+        if not m:   # score fallback: top scorer with at least one query-word hit AND the topic anchor
+            m = next((x for x in pool if x["_score"] >= 3 and x["title"] not in USED and _anchored(x) and set(re.findall(r"[a-z]{4,}", (x["title"] + " " + x["caption"]).lower())) & set(re.findall(r"[a-z]{4,}", query.lower()))), None)
         print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
         if not m: return {}
         if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig19" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig20" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def fig_html(f, why=""):
