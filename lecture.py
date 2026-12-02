@@ -955,7 +955,7 @@ def _cheap_filters(c, query):
     return c
 
 def get_figure(state, query, alt=(), heading="", article=None):
-    if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style)
+    if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn|penile|navicular|spongiosum", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style). penile-urethra/navicular topics get no figure: any accurate one is genital-subject; Gray1136 already covers the full course
     ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
     cw = {w[:6] for w in re.findall(r"[a-z]{4,}", (heading or query).lower())} - ANCHOR_GEN
     need_c = 1   # one distinctive topic stem is enough to kill unrelated junk (brain/heart/embryo plates share zero); tighter thresholds starved good general plates
@@ -968,24 +968,30 @@ def get_figure(state, query, alt=(), heading="", article=None):
         def _dup(tt):
             norm = re.sub(r"[^a-z0-9]", "", tt.lower())
             return any(norm[:24] and norm[:24] in re.sub(r"[^a-z0-9]", "", u.lower()) for u in USED)
-        ok = [x for x in pool if x["title"] not in USED and not _dup(x["title"]) and _anchored(x)]
+        ok = [x for x in pool if x["title"] not in USED and not _dup(x["title"])]
+        anchored = [x for x in ok if _anchored(x)]
         TR = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray|henry vandyke carter", re.I)
-        trusted = [x for x in ok if TR.search(x["title"] + " " + x["caption"] + " " + x.get("author", ""))]
-        m = (trusted or ok or [None])[0]
+        trusted = [x for x in anchored if TR.search(x["title"] + " " + x["caption"] + " " + x.get("author", ""))] or [x for x in ok if TR.search(x["title"] + " " + x["caption"] + " " + x.get("author", ""))]   # anchored first; if anchoring starved the pool, trust the fixed vetted sources over title wording
+        print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)} trusted {len(trusted)}", flush=True)
+        m = (trusted or anchored or [None])[0]
         print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
         if not m: return {}
         if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig25" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig26" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
+
+def _cred_clean(s):
+    s = re.sub(r"\.\s*(When using this image|See a full animation|This media file|You may select the license)[^.]*\.?", ".", s)
+    return s.strip(" .") or s
 
 def fig_html(f, why=""):
     if not f: return ""
     wy = f"<div class=cap style='color:#444;font-style:italic'>In the lecture: {E(why)}</div>" if why else ""
-    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(html.unescape(f['caption']))}</div>{wy}"
-            f"<div class=credit>{E(f['title'][5:])} | {E(f['author'])} | {E(f['license'])} | commons.wikimedia.org</div></div>")
+    return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(_cred_clean(html.unescape(f['caption'])))}</div>{wy}"
+            f"<div class=credit>{E(f['title'][5:])} | {E(_cred_clean(f['author']))} | {E(f['license'])} | commons.wikimedia.org</div></div>")
 
 TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
 {"title":str,"topics":[{"heading":str,"query":str}]}
