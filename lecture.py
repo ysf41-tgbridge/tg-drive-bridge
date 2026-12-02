@@ -454,14 +454,17 @@ def _bsim(u, t):
     a = " ".join(x if isinstance(x, str) else x.get("text", "") for x in (u.get("bullets") or []))
     b = " ".join(x if isinstance(x, str) else x.get("text", "") for x in (t.get("bullets") or []))
     return _sim(a, b) if a and b else 0
+def _hsim(a, b):
+    a, b = _norm(a), _norm(b)
+    return len(a & b) / max(1, max(len(a), len(b))) if a and b else 0
 def dedupe_notes(d):
-    """merge repeated topics/bullets/callouts coming from separate chunks into one coherent note"""
-    topics = []   # (section_idx, topic)
+    """merge only near-identical repeated topics (same section) plus duplicate bullets/callouts"""
     out = []
     for s in (d.get("sections") or []):
         ns = dict(s, topics=[])
+        topics = ns["topics"]
         for t in s.get("topics", []):
-            m = next((u for u in topics if (_sim(u["heading"], t["heading"]) >= 0.6 or _bsim(u, t) >= 0.5) and len(_norm(u["heading"])) > 0), None)
+            m = next((u for u in topics if len(_norm(u["heading"])) > 0 and (_hsim(u["heading"], t["heading"]) >= 0.85 or _bsim(u, t) >= 0.85)), None)
             if m:
                 for b in (t.get("bullets") or []):
                     if not any(_sim(b, x) >= 0.75 for x in m["bullets"]): m["bullets"].append(b)
@@ -474,7 +477,7 @@ def dedupe_notes(d):
             t = dict(t, bullets=[], callouts=list((t.get("callouts") or [])))
             for b in orig:
                 if not any(_sim(b, x) >= 0.75 for x in t["bullets"]): t["bullets"].append(b)
-            topics.append(t); ns["topics"].append(t)
+            ns["topics"].append(t)
         if ns["topics"]: out.append(ns)
     # a callout or bullet repeated across different topics stays only at its first place
     seen = []
