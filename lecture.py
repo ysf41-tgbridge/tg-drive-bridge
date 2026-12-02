@@ -672,6 +672,30 @@ def to_pdf(html_s, out):
     p = pathlib.Path(out).with_suffix(".html"); p.write_text(html_s, encoding="utf-8")
     sh("google-chrome","--headless=new","--no-sandbox","--disable-gpu","--no-pdf-header-footer","--print-to-pdf="+str(out),"file://"+str(p.resolve()))
 
+FEMWORD = re.compile(r"\b(female|vagina|vaginal|vestibule|clitoris|vulva)\b", re.I)
+PARTNAMES = ["pre-prostatic", "prostatic", "membranous", "penile"]
+def validate_notes(d, transcript):
+    """structural self-check: subject purity + one topic heading per named part. Returns a short problem list."""
+    probs, topic_heads, sec_heads = [], [], []
+    for s in (d.get("sections") or []):
+        sh_ = (s.get("heading") or "")
+        sec_heads.append(sh_)
+        sec_male = re.search(r"\bmale\b", sh_, re.I) and not re.search(r"\bfemale\b", sh_, re.I)
+        for t in (s.get("topics") or []):
+            th = (t.get("heading") or "").lower()
+            topic_heads.append(th)
+            if sec_male:
+                for b in (t.get("bullets") or []):
+                    txt = b if isinstance(b, str) else str(b.get("text", ""))
+                    if FEMWORD.search(txt): probs.append(f"female fact inside male section '{sh_}': {txt[:80]}")
+    tl = transcript.lower()
+    if "female urethra" in tl and not any("female" in x.lower() for x in sec_heads + topic_heads):
+        probs.append("the lecture covers the female urethra but no section or topic is named for it")
+    for p in PARTNAMES:
+        if p in tl and not any(re.search(r"(?<![\w-])" + p, hh) for hh in topic_heads):
+            probs.append(f"named part '{p}' has no topic heading of its own")
+    return probs[:8]
+
 def stage(n, label): print(f"STAGE {n} {label}", flush=True)
 
 def main():
@@ -695,15 +719,22 @@ def main():
     meta = f"Duration {int(total)//60} min"
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
+    def get_notes():
+        d = cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text))
+        probs = validate_notes(d, text)
+        if probs:
+            print("notes repair:", "; ".join(probs)[:200], flush=True)
+            d = cached(state, "notes8fix"+h, lambda: review(REVIEW_NOTES + "\n\nKNOWN STRUCTURAL PROBLEMS IN THIS DRAFT - fix every one of them:\n- " + "\n- ".join(probs), "NOTES", d, text))
+        return d
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
-        jobs = [lambda: cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)),
-                lambda: cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text, GROQ_TEXT[0]), text)))),
+        jobs = [lambda: get_notes(),
+                lambda: cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text, GROQ_TEXT[1]), text, get_notes())),
                 lambda: (cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2])) if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
-    if a.mode in ("notes", "all"): to_pdf(render_notes(cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
-    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, cached(state, "notes8"+h, lambda: review(REVIEW_NOTES, "NOTES", llm_json(NOTES_PROMPT, text), text)))), meta), out / f"{name}.questions.pdf")
+    if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, None if a.nofigs else state), out / f"{name}.notes.pdf")
+    if a.mode in ("questions", "all"): to_pdf(render_questions(cached(state, "q8"+h, lambda: review(REVIEW_Q, "QUESTIONS", llm_json(Q_PROMPT, text), text, get_notes())), meta), out / f"{name}.questions.pdf")
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(cached(state, "figs2"+h, lambda: llm_json(FIG_PROMPT, text)), state)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
