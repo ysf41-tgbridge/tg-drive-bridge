@@ -405,7 +405,7 @@ Output strict JSON only:
        "bullets": [{"text": str, "source_ts": "MM:SS"}],
        "table": {"headers": [str], "rows": [[str]]} | null,
        "callouts": [{"type": "mcq_point" | "important", "items": [str], "source_ts": "MM:SS"}]}]}]}]}
-Structure rules: one chapter per major subject (e.g. male urethra, female urethra); every named part/subdivision gets its own subsection whose heading is exactly the part's name; for each subject cover arterial supply, venous drainage, lymphatic drainage and nerve supply whenever the lecturer mentions them; at most 1-2 comparison tables in the whole document; 4-8 callouts total, only for points the lecturer explicitly stressed; source_ts = the transcript timestamp where the fact is said; plain text only, no HTML, no markdown.'''
+Structure rules: one chapter per major subject (e.g. male urethra, female urethra); every named part/subdivision gets its own subsection whose heading is exactly the part's name; for each subject cover arterial supply, venous drainage, lymphatic drainage and nerve supply whenever the lecturer mentions them; include 1-2 compact comparison tables wherever the lecturer contrasts 2+ structures across 3+ shared attributes (e.g. internal vs external sphincter, male vs female urethra, parts of a structure); 5-8 callouts total, only for points the lecturer explicitly stressed; source_ts = the transcript timestamp where the fact is said; plain text only, no HTML, no markdown.'''
 
 Q_PROMPT = '''You are extracting ONLY the high-yield exam questions that the lecturer explicitly emphasized in this Egyptian-Arabic medical lecture transcript.
 Output language for questions and answers: English (medical exam style). doctor_quote: exact verbatim Egyptian Arabic copied from the transcript.
@@ -557,7 +557,10 @@ FIGSEEN = set()
 def render_notes(d, meta, embeds=None):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     cheat = []
-    embs = [e for e in (embeds or []) if e[1] and e[0].get("embed_in_notes")]
+    embs, _seenf = [], set()
+    for e in (embeds or []):
+        if e[1] and e[0].get("embed_in_notes") and e[1]["title"] not in _seenf:
+            _seenf.add(e[1]["title"]); embs.append(e)
     for ch in d.get("chapters") or []:
         h += f"<div class=sec><b>{E(str(ch.get('number','')))}</b>{E(ch.get('title',''))}</div>"
         for s in ch.get("sections") or []:
@@ -574,9 +577,11 @@ def render_notes(d, meta, embeds=None):
                         h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
                 tb = t.get("table")
                 if tb: h += "<table><tr>" + "".join(f"<th>{E(c0)}</th>" for c0 in (tb.get("headers") or tb.get("columns") or [])) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c0)}</td>" for c0 in r) + "</tr>" for r in (tb.get("rows") or [])) + "</table>"
-                for e in list(embs):   # inline figure under the subsection it illustrates (Flow pp. 2-3 style)
-                    if _dws(e[0].get("heading", "")) & _dws(t.get("heading", "")):
-                        h += fig_html(e[1]); embs.remove(e)
+                best = None
+                for e in list(embs):   # inline figure under the subsection it best illustrates (Flow pp. 2-3 style)
+                    ov = _dws(e[0].get("heading", "")) & _dws(t.get("heading", ""))
+                    if ov and (not best or len(ov) > best[0]): best = (len(ov), e)
+                if best: h += fig_html(best[1][1]); embs.remove(best[1])
         for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
             if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
                 h += fig_html(e[1]); embs.remove(e)
@@ -588,7 +593,7 @@ def render_notes(d, meta, embeds=None):
 def render_questions(d, meta):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>&#9733;</b>Important Exam Questions</div>"
     for i, x in enumerate(d.get("questions") or [], 1):
-        h += f"<div class=q><span class=ts>{E(x.get('id') or ('Q%d' % i))}</span> <b>{E(x['question'])}</b></div>"
+        h += f"<div class=q><span class=ts>Q{i}</span> <b>{E(x['question'])}</b></div>"
         if x.get("answer_heading"): h += f"<div class=ans style='text-decoration:underline;margin:2px 0'>{E(x['answer_heading'])}</div>"
         h += "<ul>" + "".join(f"<li>{E(b)}</li>" for b in (x.get("answer_bullets") or [])) + "</ul>"
         if x.get("doctor_quote"):
@@ -926,9 +931,9 @@ def main():
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     def get_notes():
-        d = cached(state, "flow2"+h, lambda: llm_json(NOTES_PROMPT, text))
+        d = cached(state, "flow3"+h, lambda: llm_json(NOTES_PROMPT, text))
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow2audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow3audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
