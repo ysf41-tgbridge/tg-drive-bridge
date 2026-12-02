@@ -8,6 +8,10 @@ on:
         required: false
       msg_id:
         required: false
+      action:
+        required: false
+      mode:
+        required: false
       resume:
         required: false
   schedule:
@@ -63,8 +67,8 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CHAT_ID: ${{ github.event.client_payload.chat_id || github.event.inputs.chat_id }}
           MSG_ID: ${{ github.event.client_payload.msg_id || github.event.inputs.msg_id }}
-          ACTION: ${{ github.event.client_payload.action }}
-          MODE: ${{ github.event.client_payload.mode }}
+          ACTION: ${{ github.event.client_payload.action || github.event.inputs.action }}
+          MODE: ${{ github.event.client_payload.mode || github.event.inputs.mode }}
           NAME: ${{ github.event.client_payload.name }}
           IMAGES: ${{ github.event.client_payload.images }}
           RESUME: ${{ (github.event_name == 'schedule' || github.event.inputs.resume == '1') && '1' || '' }}
