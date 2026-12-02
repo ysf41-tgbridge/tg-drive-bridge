@@ -808,7 +808,7 @@ def wiki_images(query):
 def wiki_article_images(title):
     """Images of ONE named English-Wikipedia article (planner-curated pool)."""
     base = "https://en.wikipedia.org/w/api.php"
-    p = {"action":"query","generator":"images","titles":title,"gimlimit":50,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"}
+    p = {"action":"query","generator":"images","titles":title,"redirects":1,"gimlimit":50,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"}
     d = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(p), headers=UA)))
     out = []
     for p2 in d.get("query",{}).get("pages",{}).values():
@@ -917,7 +917,7 @@ def _fig_pool(query, alt, article):
     if article:
         try: add(wiki_article_images(article))
         except Exception as e: print("article mine failed", article, str(e)[:60], file=sys.stderr)
-    core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
+    core = re.sub(r"(?i)\b(labeled|labelled|diagram|anatomy|anatomical|schematic|openstax|sagittal|coronal|cross.?section|overview|view|of|the|with|and)\b", " ", query)
     core = re.sub(r"\s+", " ", core).strip()
     levels = [query] + [a for a in (alt or []) if a and a != query]
     if core and core.lower() != query.lower(): levels.append(core)   # core terms only: Commons ANDs every word, so long planner phrases starve
@@ -933,13 +933,15 @@ def _fig_pool(query, alt, article):
             if not q: continue
             try: add(commons(q, 12))
             except Exception as e: print("commons failed", str(e)[:60], file=sys.stderr)
+            try: add(commons_raw(q + " filetype:drawing", 12))   # SVG plates: bitmap-only search misses them
+            except Exception as e: print("drawing search failed", str(e)[:60], file=sys.stderr)
     return pools
 
 def _cheap_filters(c, query):
     GEN = {"anatomy","anatomical","diagram","diagrams","structure","structures","labelled","labeled","illustration","schematic","scheme","drawing","section","cross","human","male","female","with","from","showing","model","overview","location","general","parts","part","view","figure","body","system","normal","gross","wall","layers","layer"}
     words = set(re.findall(r"[a-z]{4,}", query.lower())) - GEN
     if not words: words = set(re.findall(r"[a-z]{4,}", query.lower()))
-    BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock|canis|canine|wolf|lupus|feline|\bcat\b|\bdog\b|equine|horse|bovine|ovine|porcine|murine|\brat\b|mouse|rabbit|veterinar|zoolog|taxiderm|skeleton|skull|fossil|mwnh|museum", re.I)
+    BAD = re.compile(r"embryo|embryonic|development|urinary drainage|cell carcinoma|clitor|vulva|vagina|uterus cross|stain|slide|section of the|photo|photograph|nude|genital|erotic|sex|patient|surgery|intraoperative|specimen|x-?ray|radiograph|histolog|micrograph|penetration|arousal|engorged|labia|menopaus|vaginal mucosa|injection|ct image|erection|pornograph|nipple|breast|netter|elsevier|mcgraw|saunders|lippincott|wolters|shutterstock|getty|alamy|123rf|dreamstime|istock|canis|canine|wolf|lupus|feline|\bcat\b|\bdog\b|equine|horse|bovine|ovine|porcine|murine|\brat\b|mouse|rabbit|veterinar|zoolog|taxiderm|skeleton|skull|fossil|mwnh|museum|mammal|inguinal|hernia|hoden|syriac|persian|farsi|urdu|hindi|tamil|bengali|hebrew|chinese|japanese|korean|thai|vietnames|indonesian|russian|ukrainian|arabic", re.I)
     GOOD = re.compile(r"diagram|schematic|illustration|drawing|cross.?section|labell?ed|anatomy|scheme|figure|gray|openstax", re.I)
     TRUSTED = re.compile(r"openstax|connexions|cnx\.org|national cancer institute|\bnih\b|blausen|servier|gray'?s anatomy|gray ?\d{3,4}|henry vandyke carter", re.I)   # Flow-style fixed trusted sources ('gray' alone matches 'Gray wolf')
     def score(x):
@@ -957,14 +959,15 @@ def _cheap_filters(c, query):
     c = [x for x in c if not re.search(r"mammal|cardiac|heart|lung|kidney|hepat", x["title"], re.I) or re.search(r"urethr|urinar|bladder|prostat|pelvi|sphincter", x["title"] + " " + x["caption"], re.I)]   # off-organ museum/specimen plates
     TITLEBAN = re.compile(r"penis|penile|glans|foreskin|scrot|testi|testicle|genital|phallus|clitor|vulva|labia|vagina|corpus (cavernosum|spongiosum)|self.?cath|condom", re.I)   # self-catheterization/condom-catheter illustrations are realistic genital-subject depictions (Yusuf's standing rule)
     EXPL = re.compile(r"erect|nude|naked|sexual|intercourse|arousal|explicit|laid open", re.I)
-    c = [x for x in c if not TITLEBAN.search(x["title"]) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia (title says the subject) and nothing explicit anywhere; a urethra-course plate whose caption merely mentions the penis passes
+    SAFE_SUBJ = re.compile(r"urethr|bladder|prostat|pelvi|urinar|sphincter|vesic|nephr|rectum|perine", re.I)   # title establishes a system/organ subject: caption may then mention genital parts in passing
+    c = [x for x in c if not TITLEBAN.search(x["title"]) and not (TITLEBAN.search(x["caption"]) and not SAFE_SUBJ.search(x["title"])) and not EXPL.search(x["title"] + " " + x["caption"])]   # standing rule (Yusuf): no figure whose SUBJECT is genitalia; a urethra/bladder/pelvis plate whose caption merely mentions genital structures passes
     for x in c: x["_score"] = score(x)
     c.sort(key=lambda x: -x["_score"])
     return c
 
 def get_figure(state, query, alt=(), heading="", article=None):
     if re.search(r"glans|foreskin|scrot|testi|genital|phallus|erect|nude|porn|penile|navicular|spongiosum", query, re.I): return None   # standing rule (Yusuf): no explicit genital imagery; schematic labelled anatomy plates are OK (Flow-style). penile-urethra/navicular topics get no figure: any accurate one is genital-subject; Gray1136 already covers the full course
-    ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region"}
+    ANCHOR_GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","lecture","figure","scheme","schematic","drawing","view","shape","site","course","overall","regions","region","internal","external","superior","inferior","anterior","posterior","medial","lateral","superficial","major","minor","upper","lower"}
     cw = {w[:6] for w in re.findall(r"[a-z]{4,}", ((heading or "") + " " + query).lower())} - ANCHOR_GEN
     need_c = 1   # one distinctive topic stem is enough to kill unrelated junk (brain/heart/embryo plates share zero); tighter thresholds starved good general plates
     PLATE = re.compile(r"gray ?\d{3,4}|blausen|openstax|haggstrom|servier", re.I)   # known plate-series naming: descriptive titles must anchor harder, plate numbers anchor via caption
@@ -991,7 +994,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
         m.pop("_score", None)
         return m
-    try: return cached(state, "fig29" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig30" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
