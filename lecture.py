@@ -224,6 +224,13 @@ def _groq_chat_impl(prompt, as_json=False, max_out=2500, first=None):
             except Exception as e: last = f"{m} {e}"; time.sleep(5)
     raise RuntimeError("groq text failed: " + str(last))
 
+_OR_ALLOW = [x.strip() for x in os.environ.get("OPENROUTER_ALLOW", "").split(",") if x.strip()]   # optional allow-list (id prefixes); empty = any model that passes the filters
+def _or_size_ok(mid, floor_b=20.0):
+    """size floor: a parameter count in the id below 20B (e.g. lfm-3-1.7b, gemma-4-9b) is never used for notes; ids with no count in the name pass"""
+    if _OR_ALLOW: return any(mid.startswith(p) for p in _OR_ALLOW)
+    sizes = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])", mid.lower().replace("-", " ").replace("_", " ").replace("/", " "))]
+    sizes += [float(x) for x in re.findall(r"[ -](\d+(?:\.\d+)?)b(?:[ -]|$)", mid.lower())]
+    return not sizes or max(sizes) >= floor_b
 _OR_MODELS = []
 def openrouter_free_models(as_json=False):
     """free text->text models, discovered live (the free list changes weekly); only models whose prompt AND completion price are exactly 0. Never audio, never images-only."""
@@ -232,7 +239,7 @@ def openrouter_free_models(as_json=False):
         d = json.loads(urllib.request.urlopen(req, timeout=60).read())
         for m in d.get("data") or []:
             p = m.get("pricing") or {}
-            if str(p.get("prompt")) == "0" and str(p.get("completion")) == "0" and (m.get("architecture") or {}).get("modality") == "text->text" and not m["id"].startswith("~") and (m.get("context_length") or 0) >= 32000:
+            if str(p.get("prompt")) == "0" and str(p.get("completion")) == "0" and (m.get("architecture") or {}).get("modality") == "text->text" and not m["id"].startswith("~") and (m.get("context_length") or 0) >= 32000 and _or_size_ok(m["id"]):
                 _OR_MODELS.append((m["id"], "response_format" in (m.get("supported_parameters") or [])))
         _OR_MODELS.sort(key=lambda x: (not x[0].endswith(":free"), not x[1]))   # :free ids first, JSON-capable first
     return [m for m, j in _OR_MODELS if j or not as_json] + ([m for m, j in _OR_MODELS if not j] if as_json else [])
