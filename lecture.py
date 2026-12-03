@@ -1047,7 +1047,6 @@ def _cheap_filters(c, query):
     return c
 
 CURATED = [   # hand-verified PD/trusted-source plates (NCI/SEER), injected per topic-regex after the text filters; the final visual gate still vets them
-    (r"overview|subdivision", ["File:Bladder and nearby organs (male).jpg", "File:Illu urinary system.svg"]),
     (r"vestibule", ["File:Bladder and nearby organs (female).jpg"]),
     (r"male urethral sphincter", ["File:Prostatic urethra.svg"]),
 ]
