@@ -477,8 +477,7 @@ RULES:
 Output strict JSON only:
 {"title": str, "questions": [{"id": "Q1", "question": str, "answer_heading": str, "answer_bullets": [str], "doctor_quote": str, "source_ts": "MM:SS"}]}'''
 
-GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview@2", "gemini-3.5-flash@2"]
-if KEY3: GEM_TEXT = GEM_TEXT + ["gemini-3-flash-preview@3", "gemini-3.5-flash@3"]
+GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash"]   # single project only (no @key rotation)
 def gemini_json(prompt, body, max_out=30000, think="medium"):
     """one call with the WHOLE transcript (long context): coherent notes, no per-block seams. Returns parsed JSON or raises."""
     last = None
