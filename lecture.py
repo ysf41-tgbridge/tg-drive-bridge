@@ -1068,15 +1068,15 @@ def get_figure(state, query, alt=(), heading="", article=None):
         print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)}", flush=True)
         for x in ok[:8]: print(f"   cand vetted={x.get('vetted','-')} anchored={_anchored(x)} :: {x['title'][:80]}", flush=True)
         m = (anchored or [None])[0]
-        alt = anchored[1] if len(anchored) > 1 else None   # second choice rides along: if the gate drops the main pick, the alt can rescue the topic in the same batched call
-        print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}" + (f" (alt {alt['title']})" if m and alt else ""), flush=True)
+        alt2 = anchored[1] if len(anchored) > 1 else None   # second choice rides along: if the gate drops the main pick, the alt can rescue the topic in the same batched call (named alt2: the 'alt' parameter is the query-alias tuple)
+        print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}" + (f" (alt {alt2['title']})" if m and alt2 else ""), flush=True)
         if not m: return {}
-        for x in (m, alt):
+        for x in (m, alt2):
             if not x: continue
             if "_raw" not in x: x["_raw"] = http(urllib.request.Request(x["thumb"], headers=UA))
             USED.add(x["title"]); x["b64"] = base64.b64encode(x.pop("_raw")).decode(); x["mime"] = "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg"
             x.pop("_score", None)
-        if alt: m["_alt"] = alt
+        if alt2: m["_alt"] = alt2
         return m
     try: return cached(state, "fig38" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
