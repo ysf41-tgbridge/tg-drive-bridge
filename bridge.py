@@ -397,7 +397,7 @@ async def main():
                 log("message not found via MTProto", it["msg_id"])
                 fails += 1
                 continue
-            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest", "asrprobe") and job_completed(it["msg_id"]):
+            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest", "asrprobe", "asrfull") and job_completed(it["msg_id"]):
                 log("job already completed, skipping (idempotent re-delivery)", it["msg_id"])
                 continue
             name = (msg.file.name if msg.file and msg.file.name else None) or \
@@ -414,6 +414,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "asrprobe.py", path, out], env=dict(os.environ)).returncode
                 log("asrprobe result", rc); fails += (rc != 0); continue
+            if it.get("action") == "asrfull":      # lab-only full transcript stage (arm F), no Telegram, no Drive
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "asrfull.py", path, out], env=dict(os.environ)).returncode
+                log("asrfull result", rc); fails += (rc != 0); continue
             if it.get("action") == "asrtest":      # lab-only API probe, no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "asrtest.py", path, out], env=dict(os.environ)).returncode
