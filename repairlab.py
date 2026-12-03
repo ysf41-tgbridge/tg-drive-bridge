@@ -4,18 +4,22 @@ import sys, os, re, json, pathlib
 import asr2, repair2, lecture
 sys.excepthook = lambda t, v, tb: (print("repairlab crashed:", repr(v)[:300], flush=True), sys.exit(0))
 out = sys.argv[2]; os.makedirs(out, exist_ok=True)
-if os.environ.get("GHM") == "first":      # GitHub Models probe: one tiny call per model, raw status + body head + rate-limit headers, then stop
+if os.environ.get("GHM") == "first":      # GitHub Models probe: raw status, headers and body head per variant, then stop
     import urllib.request, urllib.error
-    for m in lecture.GHM_MODELS:
-        body = {"model": m, "messages": [{"role": "user", "content": 'Reply with the JSON {"ok": true}'}], "temperature": 0, "max_tokens": 50}
-        req = urllib.request.Request("https://models.github.ai/inference/chat/completions", json.dumps(body).encode(),
-              {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("GITHUB_MODELS_TOKEN", ""), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+    tok = os.environ.get("GITHUB_MODELS_TOKEN", "")
+    def probe(label, url, hdrs, body=None, method=None):
+        req = urllib.request.Request(url, json.dumps(body).encode() if body else None, hdrs, method=method)
         try:
-            r = urllib.request.urlopen(req, timeout=60); b = r.read().decode()[:300]
-            print("GHMPROBE", m, r.status, b.replace("\n", " "), {k: v for k, v in r.headers.items() if "ratelimit" in k.lower() or k.lower() == "retry-after"}, flush=True)
-        except urllib.error.HTTPError as e:
-            print("GHMPROBE", m, e.code, e.read().decode()[:300].replace("\n", " "), {k: v for k, v in e.headers.items() if "ratelimit" in k.lower() or k.lower() == "retry-after"}, flush=True)
-        except Exception as e: print("GHMPROBE", m, "EXC", repr(e)[:200], flush=True)
+            r = urllib.request.urlopen(req, timeout=60); b = r.read().decode(errors="replace")
+            print("GHMPROBE", label, r.status, "len", len(b), repr(b[:300]), {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "x-ratelimit-remaining", "x-ratelimit-limit", "retry-after", "x-github-request-id")}, "final_url", r.geturl(), flush=True)
+        except urllib.error.HTTPError as e: print("GHMPROBE", label, e.code, repr(e.read().decode(errors="replace")[:300]), flush=True)
+        except Exception as e: print("GHMPROBE", label, "EXC", repr(e)[:200], flush=True)
+    msg = {"model": "openai/gpt-4.1-mini", "messages": [{"role": "user", "content": "Say hello in one word."}], "max_tokens": 20}
+    base = {"Content-Type": "application/json", "Authorization": "Bearer " + tok}
+    probe("v1-full-headers", "https://models.github.ai/inference/chat/completions", dict(base, **{"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}), msg)
+    probe("v2-minimal-headers", "https://models.github.ai/inference/chat/completions", base, msg)
+    probe("v3-azure-host", "https://models.inference.ai.azure.com/chat/completions", base, dict(msg, model="gpt-4.1-mini"))
+    probe("v4-catalog", "https://models.github.ai/catalog/models", {"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, None, "GET")
     sys.exit(0)
 text = open("lab_t1_transcript.txt", encoding="utf-8").read()
 state = pathlib.Path("tstate"); state.mkdir(exist_ok=True)
