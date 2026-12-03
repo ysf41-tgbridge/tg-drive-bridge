@@ -27,7 +27,7 @@ def mark_exhausted(state, m):
     d[m] = pt_today(); f.write_text(json.dumps(d))
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 CHUNK_S, MAX_S = int(os.environ.get("CHUNK_S", 270)), int(os.environ.get("MAX_S", 330))          # target / hard max chunk seconds (fewer seams)
-OVERLAP_S = float(os.environ.get("OVERLAP_S", 0))   # Fable 1.6: seconds of real audio overlap at each cut; the seam merge drops the repeated words. 0 until tested against quota, then 8
+OVERLAP_S = float(os.environ.get("OVERLAP_S") or 0)   # Fable 1.6: seconds of real audio overlap at each cut; the seam merge drops the repeated words. 0 until tested against quota, then 8
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
 BUILTIN_VOCAB = ["pre-prostatic", "prostatic", "membranous", "bulbourethral", "corpus spongiosum",
                  "corpus cavernosum", "navicular fossa", "perineal membrane", "internal pudendal",

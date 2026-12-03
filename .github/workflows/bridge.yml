@@ -54,11 +54,12 @@ jobs:
           restore-keys: tstate-
       - name: fetch figure catalog (optional)
         if: steps.chk.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p catalog_data
-          url=$(curl -sf "https://api.github.com/repos/${{ github.repository }}/releases/tags/catalog-latest" | jq -r '.assets[] | select(.name=="catalog.zip") | .browser_download_url' || true)
-          if [ -n "$url" ] && [ "$url" != "null" ]; then
-            curl -sfL "$url" -o /tmp/catalog.zip && unzip -qo /tmp/catalog.zip -d catalog_data && echo "catalog loaded: $(du -sh catalog_data | cut -f1)"
+          if gh release download catalog-latest -p catalog.zip -D /tmp --clobber 2>/dev/null; then
+            unzip -qo /tmp/catalog.zip -d catalog_data && echo "catalog loaded: $(du -sh catalog_data | cut -f1)"
           else
             echo "no catalog release found; live figure path only"
           fi
