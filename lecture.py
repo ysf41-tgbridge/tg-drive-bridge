@@ -318,7 +318,7 @@ def gemini_ts(path, line_words=None):
     print(f"gemini_ts: {len(words)} timed words -> {len(lines)} stamped lines", flush=True)
     return "\n".join(lines)
 
-def transcribe_chunk(state, path, tag, prev_tail=""):
+def _transcribe_chunk_impl(state, path, tag, prev_tail="", first="gemini"):
     """Dedicated transcription models only (Yusuf Dec 3 11:32 steering via main). Order: gemini-3.5-transcribe
     (same-model retries with backoff on 503/timeout), then Groq whisper-large-v3 then whisper-large-v3-turbo
     (same-model backoff, then the next dedicated model), then QuotaPause when every dedicated model is
@@ -337,11 +337,11 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     best = None
     paused = False
     ex = exhausted(state)
-    if os.environ.get("ASR_FIRST", "").strip() == "whisper":   # rev63k: lab switch for Fable's acceptance-gate comparison (whisper first)
+    if first == "whisper":   # rev63k: lab switch for Fable's acceptance-gate comparison (whisper first)
         paused = True
     elif GEMINI_ASR not in ex:
         try:
-            res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s) + os.environ.get("ASR_FIRST", "").strip(), lambda: ({"engine": GEMINI_ASR + "+ts", "text": gemini_ts(path)} if os.environ.get("ASR_FIRST", "").strip() == "geminits" else {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)}))   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
+            res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s) + first, lambda: ({"engine": GEMINI_ASR + "+ts", "text": gemini_ts(path)} if first == "geminits" else {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)}))   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
             w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
             if w >= min_w * 0.85:   # dedicated ASR counts leaner than chat models (fired rev59: 428<438 and 435<440 fell to whisper on a 1-2% margin); a real shortfall like 315<429 still falls
                 if os.environ.get("GROQ_API_KEY"):   # the dedicated ASR writes English terms in Arabic script (fired rev59): restore them with the same text-only repair whisper gets
@@ -380,6 +380,16 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     if paused:
         raise QuotaPause("dedicated transcription models hit their daily free quota; pausing for cron resume")
     raise RuntimeError("no dedicated transcription engine available")
+
+def transcribe_chunk(state, path, tag, prev_tail=""):
+    """rev64 engine order (Fable acceptance gate, main 3:17 PM; overlap-8 real-audio comparison): whisper-large-v3 first (turbo for capacity, inside the Groq model list),
+    gemini-3.5-transcribe only as overflow when every Groq whisper model fails or is daily-capped. ASR_FIRST=gemini|geminits are lab arms."""
+    first = (os.environ.get("ASR_FIRST", "") or "whisper").strip()
+    if first == "whisper":
+        try: return _transcribe_chunk_impl(state, path, tag, prev_tail, "whisper")
+        except Exception as e: print("whisper path unavailable, gemini overflow:", str(e)[:100], file=sys.stderr, flush=True)
+        return _transcribe_chunk_impl(state, path, tag, prev_tail, "gemini")
+    return _transcribe_chunk_impl(state, path, tag, prev_tail, first)
 
 def clean(t):
     t = html.unescape(html.unescape(t))
