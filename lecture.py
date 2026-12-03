@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Free lecture pipeline: audio -> verbatim / medical notes / important questions PDFs.
-Engines (all free tier): Gemini 3 Flash (primary), 3.5 Flash Lite, 3.5 Transcribe, Groq Whisper (last resort).
+Engines (all free tier): audio is transcribed ONLY by dedicated transcription models - Gemini 3.5 Transcribe (primary), Groq whisper-large-v3 / whisper-large-v3-turbo (overflow) - never general chat/flash models (Yusuf, Dec 3 11:32 via main). General models are used only for TEXT work (notes, questions, whisper repair).
 Usage: lecture.py AUDIO OUTDIR [--mode verbatim|notes|questions|all]
 Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.state (resumable)."""
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib, random
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
-CHAIN = ["gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"]
 KEYS = {}   # standing rule (Yusuf, Dec 3 2026, via main): ONE account, ONE project - never rotate projects/keys to evade quota. Single GEMINI_API_KEY only; on exhaustion the run stops and cached progress resumes after the reset.
-STRONG = 5   # CHAIN[:STRONG] are the verbatim-grade engines; weaker ones are skipped once a daily quota hits (STRICT_PRIMARY)
+# Steering (Yusuf, Dec 3 11:32 via main, voice note): audio is transcribed ONLY by dedicated transcription models. On a 503 or
+# timeout, retry the SAME model with backoff before moving to the next dedicated model; never fall back to a general chat model.
+GEMINI_ASR = "gemini-3.5-transcribe"   # dedicated speech-to-text, code-switches Arabic<->English natively; free tier ~3 RPM / 10K TPM
+GROQ_WHISPER = ["whisper-large-v3", "whisper-large-v3-turbo"]   # dedicated-ASR overflow (Arabic-capable); English terms come back via the text-only repair below
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
 
 def pt_today():
@@ -75,7 +77,7 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
 
 TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
 
-def call(model, parts, cfg=None, tries=5):
+def call(model, parts, cfg=None, tries=5, patience=False):
     key = KEY
     _mk = re.search(r"@(\d)$", model)
     if _mk: model, key = model[:-2], KEYS.get(_mk.group(1), "")
@@ -95,11 +97,18 @@ def call(model, parts, cfg=None, tries=5):
                 if "PerDay" in msg or "per day" in msg.lower(): raise QuotaPause(msg[:200])
                 time.sleep(min(float(m.group(1)) + 2 if m else 30, 90)); continue
             if e.code in (500, 503, 504):
+                if patience and i < tries - 1:
+                    time.sleep(min(20 * (i + 1), 90) + random.random() * 5); continue   # dedicated-ASR steering: retry the SAME model with backoff before moving on
                 # 503s may count against the free daily quota: one jittered retry, then give up on this model
                 if i == 0: time.sleep(4); continue          # fast fail: the next engine (or Groq) is quicker than waiting
                 raise RuntimeError("model overloaded (503): " + model)
-            if e.code == 400 and cfg and "thinkingConfig" in cfg:
-                cfg = {k: v for k, v in cfg.items() if k != "thinkingConfig"}; continue
+            if e.code == 400 and cfg:
+                if "thinkingConfig" in cfg:
+                    cfg = {k: v for k, v in cfg.items() if k != "thinkingConfig"}; continue
+                cfg = None; continue   # a dedicated ASR model may reject generationConfig entirely; retry bare once
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            if patience and i < tries - 1: time.sleep(min(20 * (i + 1), 90) + random.random() * 5); continue   # same-model backoff on timeouts too
             raise
         except (KeyError, IndexError): time.sleep(5)
     raise RuntimeError("retries exhausted on " + model)
@@ -246,13 +255,23 @@ def repair_blocks(text, prompt, ratio=(0.8, 1.25), words=500):
         except Exception as e: print("groq repair block failed", str(e)[:100], file=sys.stderr); out.append(b)
     return "\n".join(out)
 
-def groq(path):
+def groq(path, model="whisper-large-v3", tries=4):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
-    r = subprocess.run(["curl","-s","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
-        "-F","model=whisper-large-v3","-F","file=@"+path,"-F","response_format=verbose_json","-F","language=ar","-F","temperature=0"],
-        capture_output=True, text=True).stdout
-    j = json.loads(r); return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
+    last = ""
+    for i in range(tries):
+        r = subprocess.run(["curl","-s","--max-time","600","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
+            "-F","model="+model,"-F","file=@"+path,"-F","response_format=verbose_json","-F","language=ar","-F","temperature=0"],
+            capture_output=True, text=True).stdout
+        try:
+            j = json.loads(r)
+            if j.get("segments"):
+                return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
+            last = model + ": " + str((j.get("error") or {}).get("message") or r)[:150]
+        except Exception: last = model + ": " + r[:150]
+        if "per day" in last.lower() or "daily" in last.lower(): raise QuotaPause(last)   # this model's daily audio budget is gone: caller moves to the next dedicated model
+        time.sleep(min(15 * (i + 1), 60) + random.random() * 5)   # retry the SAME model with backoff before moving on
+    raise RuntimeError("groq whisper failed: " + last)
 
 GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lectures with inline English medical terms. Repair the raw ASR transcript below.
 1. Restore English terms: Arabic-transliterated English medical terms go back to exact English spelling in place.
@@ -260,10 +279,11 @@ GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lecture
 3. Keep Egyptian Arabic as spoken: do NOT convert to Modern Standard Arabic, do NOT translate English terms to Arabic. Keep Quran/hadith with diacritics.
 4. Keep everything: no summary, no omitted repetitions, keep every [MM:SS] stamp and the order.
 5. Output ONLY the repaired transcript."""
-STRICT_PRIMARY = os.environ.get("STRICT_PRIMARY", "1") == "1"  # pause for quota resume instead of falling back to weaker engines
-
-ENGINE_FAILS = 0
 def transcribe_chunk(state, path, tag, prev_tail=""):
+    """Dedicated transcription models only (Yusuf Dec 3 11:32 steering via main). Order: gemini-3.5-transcribe
+    (same-model retries with backoff on 503/timeout), then Groq whisper-large-v3 then whisper-large-v3-turbo
+    (same-model backoff, then the next dedicated model), then QuotaPause when every dedicated model is
+    daily-capped. General chat/flash models never touch audio."""
     data = base64.b64encode(open(path,"rb").read()).decode()
     ptext = PROMPT
     if prev_tail:
@@ -276,29 +296,29 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
               "Transcribe to the very end of the audio; do not stop early, do not summarise, do not skip any passage.")
     parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
     best = None
-    cfg = {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}
     paused = False
     ex = exhausted(state)
-    global ENGINE_FAILS
-    for m in CHAIN:
-        if ENGINE_FAILS >= 3 and os.environ.get("GROQ_API_KEY"): break   # circuit breaker: Gemini is overloaded right now, go to Groq at once
-        if m in ex: paused = True; continue   # known daily-capped today (Pacific)
-        if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
-            continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
+    if GEMINI_ASR not in ex:
         try:
-            res = cached(state, tag + m + PROMPT + str(dur_s), lambda: {"engine": m, "text": call(m, parts, cfg)})   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
+            res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s), lambda: {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)})   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
             w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
             if w >= min_w: return res
-            print(f"chunk too short on {m}: {w} words < {min_w}; trying the next engine", file=sys.stderr, flush=True)
+            print(f"chunk too short on {GEMINI_ASR}: {w} words < {min_w}; falling to whisper", file=sys.stderr, flush=True)
             if best is None or w > best[0]: best = (w, res)
-            continue
         except QuotaPause:
-            paused = True; mark_exhausted(state, m); continue
-        except Exception as e: ENGINE_FAILS += 1; print("engine failed", m, str(e)[:120], file=sys.stderr)
-    if best is not None and best[0] >= min_w * 0.6: return best[1]
-    if os.environ.get("GROQ_API_KEY"):   # overflow: free Groq whisper-large-v3 + text-only repair, so the job never waits for the reset
+            paused = True; mark_exhausted(state, GEMINI_ASR)
+        except Exception as e: print("engine failed", GEMINI_ASR, str(e)[:120], file=sys.stderr)
+    else: paused = True   # known daily-capped today (Pacific)
+    if os.environ.get("GROQ_API_KEY"):   # overflow: dedicated Groq whisper models + text-only repair, so the job never waits for the reset
         def g():
-            raw = groq(path)
+            raw = None; q = None
+            for wm in GROQ_WHISPER:
+                try: raw = groq(path, wm); break
+                except QuotaPause as e: q = e; continue   # this whisper model's daily budget is gone: next dedicated model
+                except Exception as e: print("whisper failed", str(e)[:120], file=sys.stderr); continue
+            if raw is None:
+                if q is not None: raise QuotaPause(str(q)[:150])
+                raise RuntimeError("all dedicated transcription models failed")
             fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab()) + "\n\nPREVIOUS CHUNK TAIL (context only, do not repeat):\n" + prev_tail
             out = repair_blocks(raw, fix)
             if out == raw and GEMINI_TEXT_FALLBACK:
@@ -308,10 +328,13 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                         if 0.8 < len(o) / max(len(raw), 1) < 1.25: return o
                     except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
             return out
-        return cached(state, tag + "groqrep", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})
+        try:
+            return cached(state, tag + "groqrep", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})
+        except QuotaPause: paused = True
+    if best is not None and best[0] >= min_w * 0.6: return best[1]
     if paused:
-        raise QuotaPause("strong engines hit their daily free quota; pausing for cron resume")
-    raise RuntimeError("no engine available")
+        raise QuotaPause("dedicated transcription models hit their daily free quota; pausing for cron resume")
+    raise RuntimeError("no dedicated transcription engine available")
 
 def clean(t):
     t = html.unescape(html.unescape(t))
@@ -556,7 +579,7 @@ def llm_json(prompt, transcript, first=None):
             return merge_json(parts)
         except Exception as e: print("groq json failed, falling back:", str(e)[:120], file=sys.stderr)
         if not GEMINI_TEXT_FALLBACK: raise RuntimeError("text generation failed on Groq")
-    for m in [CHAIN[0], CHAIN[1], "gemini-3.5-flash-lite"]:
+    for m in TEXT_CHAIN:
         try:
             t = call(m, [{"text": prompt + "\n\nTRANSCRIPT:\n" + transcript}], {"responseMimeType":"application/json"})
             j = json.loads(t)
