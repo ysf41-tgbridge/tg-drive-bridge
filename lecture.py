@@ -919,7 +919,7 @@ def _vision_pick(pool, topic):
     ranked.sort(key=lambda x: -x[0])
     return [x[1] for x in ranked]
 
-APPROVED_PAIRS = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic", "File:Bladder and nearby organs (female).jpg": r"female"}   # fail-closed whitelist AND trusted-source seeds: each pair visually verified page-by-page in the delivered rev50 package; whitelist applies only when no vision provider is reachable
+APPROVED_PAIRS = {"File:Prostate - Gray1153.png": r"ejaculatory", "File:Prostatic urethra.svg": r"sphincter", "File:Bladder and nearby organs (female).jpg": r"vaginal vestibule"}   # fail-closed whitelist AND trusted-source seeds: each pair visually verified page-by-page in the delivered rev50 package; whitelist applies only when no vision provider is reachable
 
 def commons_by_title(title):
     """fetch one exact Commons file as a pool entry - used to seed APPROVED_PAIRS so ranking changes can never starve a trusted plate."""
@@ -1095,11 +1095,12 @@ def get_figure(state, query, alt=(), heading="", article=None):
         for x in (m, alt2):
             if not x: continue
             if "_raw" not in x: x["_raw"] = http(urllib.request.Request(x["thumb"], headers=UA))
-            USED.add(x["title"]); x["b64"] = base64.b64encode(x.pop("_raw")).decode(); x["mime"] = "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg"
+            x["b64"] = base64.b64encode(x.pop("_raw")).decode(); x["mime"] = "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg"
             x.pop("_score", None)
+        USED.add(m["title"])   # only the main pick is consumed here; alt2 is marked USED only if the gate actually promotes it, so it can still serve its own topic
         if alt2: m["_alt"] = alt2
         return m
-    try: return cached(state, "fig39" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig40" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1169,7 +1170,7 @@ def _final_gate(topics, figs, state):
         return json.dumps({"verdicts": verdicts})
     APPROVED = APPROVED_PAIRS
     try:
-        key = "gate9" + "|".join((x["title"] + "@" + t.get("heading", "")) for _, _, t, x in flat)
+        key = "gate10" + "|".join((x["title"] + "@" + t.get("heading", "")) for _, _, t, x in flat)
         def go_retry():
             try: return go()
             except Exception as e:
@@ -1187,8 +1188,8 @@ def _final_gate(topics, figs, state):
         for i, t, f in pairs:
             if verdict.get((i, 0)): continue   # main pick passed
             alt = f.get("_alt")
-            if alt and verdict.get((i, 1)):   # main dropped, alt passed: promote the alt
-                alt.pop("_alt", None); out[i - 1] = alt
+            if alt and verdict.get((i, 1)) and alt["title"] not in USED:   # main dropped, alt passed and not already serving another topic: promote the alt
+                alt.pop("_alt", None); out[i - 1] = alt; USED.add(alt["title"])
                 print(f"gate '{t.get('heading','')}': promoted alt {alt['title']}", flush=True)
             else:
                 out[i - 1] = None
@@ -1200,8 +1201,8 @@ def _final_gate(topics, figs, state):
             ok = f["title"] in APPROVED and re.search(APPROVED[f["title"]], t.get("heading", ""), re.I)
             alt = f.get("_alt")
             if not ok and alt:
-                ok = alt["title"] in APPROVED and re.search(APPROVED[alt["title"]], t.get("heading", ""), re.I)
-                if ok: alt.pop("_alt", None); out[i - 1] = alt; continue
+                ok = alt["title"] in APPROVED and alt["title"] not in USED and re.search(APPROVED[alt["title"]], t.get("heading", ""), re.I)
+                if ok: alt.pop("_alt", None); out[i - 1] = alt; USED.add(alt["title"]); continue
             print(f"gate-fallback '{t.get('heading','')}': {f['title']} -> {'KEEP' if ok else 'DROP'}", flush=True)
             if not ok: out[i - 1] = None
         return out
