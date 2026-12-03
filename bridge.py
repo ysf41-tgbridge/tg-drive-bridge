@@ -201,21 +201,46 @@ def tg(method, **data):
         log(method, "failed", e); return None
 
 
-STAGES = ["تجهيز الصوت", "التفريغ والتحليل", "تنظيم المحتوى", "تجهيز الملف"]
+USTAGES = ["استلام وتجهيز الملف", "تجهيز الصوت", "التفريغ", "الملاحظات والأسئلة", "تنسيق وإرسال الملفات"]   # Fable 4.2: five user-facing stages
+W0, W1, W2, W3 = 10, 20, 65, 85   # stage weight boundaries (Fable 4.3: download 10, audio 10, transcribe 45, content 20, pdf+delivery 15)
 
 
-def bar(n):
-    n = max(0, min(4, n)); return "▰" * (n * 3) + "▱" * (12 - n * 3) + f" {n * 25}%"
+def bar(pct):
+    pct = max(0, min(100, pct)); n = int(round(pct / 100 * 12)); return "▰" * n + "▱" * (12 - n) + f" {pct:.0f}%"
+
+
+def jobstate(chat_id, msg_id, status, stage=0, pct=0):
+    """Fable 3.2/3.3: durable per-job state record; tstate is cached between runs, so a crashed run's stage survives and a completed job is never reprocessed."""
+    try:
+        os.makedirs(os.path.join("tstate", "jobs"), exist_ok=True)
+        rec = {"job_id": f"{chat_id}_{msg_id}", "status": status, "stage": stage, "pct": round(pct, 1),
+               "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "worker": os.environ.get("GITHUB_RUN_ID", "")}
+        json.dump(rec, open(os.path.join("tstate", "jobs", f"{msg_id}.json"), "w"))
+        log("job", rec["job_id"], status, f"stage={stage}", f"pct={rec['pct']}")
+    except Exception as e: log("jobstate failed", e)
+
+
+def job_completed(msg_id):
+    try:
+        return json.load(open(os.path.join("tstate", "jobs", f"{msg_id}.json"))).get("status") == "completed"
+    except Exception: return False
 
 
 class Progress:
+    """one message, edited in place (Fable 4.2); edits throttled: stage change, >=3% delta, or >=8s since last edit (Fable 4.3, Telegram rate limits)"""
     def __init__(self, chat_id):
-        self.chat_id, self.last = chat_id, None
-        m = tg("sendMessage", chat_id=chat_id, text="جاري التجهيز\n" + bar(0))
+        self.chat_id, self.last, self.t0 = chat_id, None, time.time()
+        self.stage, self.pct, self.tedit = 0, 0, 0.0
+        m = tg("sendMessage", chat_id=chat_id, text="جاري تجهيز المحاضرة\n" + bar(0))
         self.mid = (m or {}).get("message_id")
 
-    def update(self, n, label):
-        txt = "جاري التجهيز\n" + bar(n) + "\n" + "\n".join(("✅ " if i < n else ("⏳ " if i == n else "▫️ ")) + st for i, st in enumerate(STAGES)) + (f"\n{label}" if label else "")
+    def update(self, n, pct, label=""):
+        self.stage, self.pct = n, pct
+        now = time.time()
+        if self.last is not None and not (pct - (self.last_pct or 0) >= 3 or now - self.tedit >= 8 or getattr(self, "last_stage", None) != n): return
+        self.last_stage, self.last_pct, self.tedit = n, pct, now
+        el = int(now - self.t0)
+        txt = "جاري تجهيز المحاضرة\n" + bar(pct) + "\n" + "\n".join(("✅ " if i < n else ("🔄 " if i == n else "▫️ ")) + st for i, st in enumerate(USTAGES)) + (f"\n{label}" if label else "") + f"\n⏱ {el//60:02d}:{el%60:02d}"
         if self.mid and txt != self.last:
             tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=txt); self.last = txt
 
@@ -223,16 +248,27 @@ class Progress:
         if self.mid: tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=text)
 
 
-def run_lecture(args, chat_id, env):
-    """runs lecture.py, mirrors its STAGE lines into the progress message; returns exit code"""
+def run_lecture(args, chat_id, env, msg_id=None):
+    """runs lecture.py, mirrors its STAGE lines into the progress message and the job record; returns exit code"""
     prog = Progress(chat_id)
+    def mirror(nstage, label):
+        m2 = re.match(r"(\d+)/(\d+)$", label or "")
+        if nstage == 1: n, pct = 1, W0 + (W1 - W0) * 0.5
+        elif nstage == 2 and "transcribe" in (label or ""):   # STAGE 2 transcribe i/n
+            i, tot = (int(m2.group(1)), int(m2.group(2))) if m2 else (0, 1)
+            n, pct = 2, W1 + (W2 - W1) * (i / max(tot, 1)); label = f"التفريغ: {i} من {tot} جزء"
+        elif nstage == 2: n, pct = 3, W2   # reconcile
+        elif nstage == 3: n, pct = 3, W2 + (W3 - W2) * 0.5   # organise
+        else: n, pct = 4, W3 + (100 - W3) * 0.5
+        prog.update(n, pct, "" if nstage != 2 or not m2 else label)
+        if msg_id: jobstate(chat_id, msg_id, "processing", n, pct)
     p = subprocess.Popen([sys.executable, "lecture.py"] + args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     for line in p.stdout:
         print(line, end="", flush=True)
-        m = re.match(r"STAGE (\d) \S+\s*(.*)", line.strip())
-        if m: prog.update(int(m.group(1)) - 1, m.group(2))
+        m = re.match(r"STAGE (\d) (\S+)\s*(.*)", line.strip())
+        if m: mirror(int(m.group(1)), (m.group(2) + " " + m.group(3)).strip())
     p.wait()
-    prog.done("تم. الملفات وصلت." if p.returncode == 0 else ("وقفت مؤقتا عند الحد المجاني اليومي." if p.returncode == 75 else "حصلت مشكلة."))
+    prog.done("تم. الملفات وصلت ✅" if p.returncode == 0 else ("وقفت مؤقتا عند الحد المجاني اليومي. اللي اتعمل محفوظ وهكمل لوحدي." if p.returncode == 75 else "حصلت مشكلة."))
     return p.returncode
 
 
@@ -245,11 +281,15 @@ def run_transcribe(path, name, chat_id, msg_id, mode):
     if os.path.abspath(src) != os.path.abspath(path): os.replace(path, src); path = src
     env = dict(os.environ); env["TSTATE"] = "tstate"
     extra = ["--nofigs"] if os.environ.get("IMAGES") == "0" else []
-    rc = run_lecture([path, out, "--mode", mode, "--title", title] + extra, chat_id, env)
+    jobstate(chat_id, msg_id, "transcribing", 1, W0)
+    rc = run_lecture([path, out, "--mode", mode, "--title", title] + extra, chat_id, env, msg_id)
     if rc == 75:
+        jobstate(chat_id, msg_id, "paused")
         return "paused"
     if rc != 0:
+        jobstate(chat_id, msg_id, "failed_retryable")
         return "failed"
+    jobstate(chat_id, msg_id, "delivering", 4, W3)
     pdfs = sorted(glob.glob(os.path.join(out, "*.pdf")))
     ok = True
     for f in pdfs:   # Drive backup of everything, always
@@ -258,6 +298,7 @@ def run_transcribe(path, name, chat_id, msg_id, mode):
     stash_pdfs(msg_id, pdfs)
     kinds = [k for k, _ in KINDS if any(f.endswith("." + k + ".pdf") for f in pdfs)]
     ok = send_keyboard(chat_id, msg_id, title, kinds) and ok
+    jobstate(chat_id, msg_id, "completed" if ok else "failed_retryable", 5, 100 if ok else W3)
     return "done" if ok else "failed"
 
 
@@ -296,6 +337,8 @@ def dispatched_items():
         return [{"update_id": None, "chat_id": int(c), "kind": "pictures", "name": os.environ["NAME"].strip()[:120]}], None
     if os.environ.get("ACTION") == "fetch":      # grab the newest pending document, copy to artifact, then process it normally (no ack change)
         return [{"update_id": None, "chat_id": None, "msg_id": None, "kind": "fetch", "action": "fetch"}], None
+    if os.environ.get("ACTION") == "serve" and c and m:   # Apps Script webhook forwarded a button tap: serve the stashed PDF, no getUpdates needed
+        return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "serve", "serve_kind": os.environ.get("KIND", "")}], None
     if c and m:
         return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch", "action": os.environ.get("ACTION", "file"), "mode": os.environ.get("MODE", "")}], None
     return None   # dispatched_items() -> (items, last); callbacks come from the poll path only
@@ -326,6 +369,12 @@ async def main():
         try:
             if it["kind"] == "pictures":
                 fails += run_pictures(it["name"], it["chat_id"]); continue
+            if it["kind"] == "serve":   # button tap forwarded by the webhook: answer from the stash
+                sk = it.get("serve_kind", "")
+                p = stashed(str(it["msg_id"]), sk)
+                if p: ok2 = send_pdf(it["chat_id"], p, KIND_LABEL.get(sk, sk)); fails += (0 if ok2 else 1)
+                else: say(it["chat_id"], "الملف ده مش متاح عندي دلوقتي. ابعت التسجيل تاني وهجهزهولك.")
+                continue
             if it["kind"] == "fetch":
                 cid = 8445952884; tgt = None
                 ms = await client.get_messages(cid, ids=list(range(2022, 2100)))
@@ -347,6 +396,9 @@ async def main():
             if not msg or not msg.media:
                 log("message not found via MTProto", it["msg_id"])
                 fails += 1
+                continue
+            if it.get("action") not in ("lab", "fetch", "transcribe") and job_completed(it["msg_id"]):
+                log("job already completed, skipping (idempotent re-delivery)", it["msg_id"])
                 continue
             name = (msg.file.name if msg.file and msg.file.name else None) or \
                    f"telegram_{it['msg_id']}{(msg.file.ext if msg.file and msg.file.ext else '')}"
@@ -396,10 +448,7 @@ async def main():
             fails += 1
             log("FAILED", it["msg_id"], type(e).__name__, e)
     await client.disconnect()
-    if sent_kb:   # Flow-style: stay around for the tap so the picked PDF lands in seconds
-        wait_min = int(os.environ.get("WAIT_MINUTES", "20"))
-        log(f"waiting up to {wait_min} min for button taps")
-        poll_callbacks(time.time() + wait_min * 60, last or 0)
+    if sent_kb: log("keyboard sent; taps arrive as webhook serve dispatches (no waiting window needed)")
     if fails == 0:
         if last is not None:
             ack(last)

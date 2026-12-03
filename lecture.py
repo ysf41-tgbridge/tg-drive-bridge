@@ -27,6 +27,7 @@ def mark_exhausted(state, m):
     d[m] = pt_today(); f.write_text(json.dumps(d))
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 CHUNK_S, MAX_S = int(os.environ.get("CHUNK_S", 270)), int(os.environ.get("MAX_S", 330))          # target / hard max chunk seconds (fewer seams)
+OVERLAP_S = float(os.environ.get("OVERLAP_S", 0))   # Fable 1.6: seconds of real audio overlap at each cut; the seam merge drops the repeated words. 0 until tested against quota, then 8
 VOCAB_FILE = os.environ.get("VOCAB_FILE", "")   # optional lecture glossary, one term per line
 BUILTIN_VOCAB = ["pre-prostatic", "prostatic", "membranous", "bulbourethral", "corpus spongiosum",
                  "corpus cavernosum", "navicular fossa", "perineal membrane", "internal pudendal",
@@ -386,30 +387,42 @@ def dedupe_global(text):
     return "".join(out2)
 
 RECON_PROMPT = """You are a proofreader for a verbatim transcript of an Egyptian-Arabic medical lecture with English medical terms.
-Fix ONLY the following, and touch nothing else:
-1. Chunk seams around these timestamps: {seams}. At each seam fix truncated/broken words, repeated tail bleed from the previous chunk, and dropped particles (الـ, للـ).
+Propose corrections as JSON patches ONLY - you propose, you never rewrite:
+{"edits": [{"find": "<exact substring copied from the transcript>", "replace": "<corrected text>", "reason": "<short>"}]}
+Allowed fix classes, nothing else:
+1. Chunk seams near these timestamps: {seams}. Truncated/broken words, repeated tail bleed from the previous chunk, dropped particles (الـ, للـ).
 2. Impossible English morphology (e.g. 'arterials supply' -> 'arterial supply', spurious plurals like 'passages for semen' -> 'passage for semen').
 3. Number anomalies: duplicated list numbers, spinal-level typos (digits next to C/T/L/S levels).
 4. Glued or broken Arabic words (e.g. بصال -> بص الـ).
 5. Quran verses and hadith: exact canonical wording with full diacritics; remove stray diacritics elsewhere.
 6. Restore clipped English words (missing first letters, e.g. 'الinary bladder' -> 'urinary bladder') and, only when the intended term is unambiguous from medical context, de-transliterate Arabic-script spellings of English terms (e.g. البلفس -> pelvis, البيرنيال -> perineal, الانفيور فيسيكال -> inferior vesical).
-Keep every [MM:SS] stamp where it is, keep all spoken fillers and self-questions, keep the order and content. Return ONLY the full corrected transcript as plain text."""
+Rules: 'find' must be an EXACT contiguous substring of the transcript and must NOT contain a [MM:SS] stamp. Never rephrase, never delete spoken fillers or repetitions, never translate. 'replace' must be close in length to 'find'. If nothing needs fixing, return {"edits": []}. Return ONLY the JSON object."""
 
 def reconcile(state, text, seams):
     if not seams: return text
     def go():
         lines = text.split("\n"); p0 = RECON_PROMPT.replace("{seams}", ", ".join(seams))
         idx = [i for i, ln in enumerate(lines) if any(ln.startswith(sm) for sm in seams)] or []
-        for i in idx:   # repair only a window around each seam: small enough for Groq's 8K TPM
+        applied = rejected = 0
+        for i in idx:   # propose patches per seam window: small enough for Groq's 8K TPM
             a, b = max(0, i - 25), min(len(lines), i + 25)
             win = "\n".join(lines[a:b])
-            try: r = groq_chat(p0 + "\n\nTRANSCRIPT:\n" + win, max_out=3000)
+            try: r = groq_chat(p0 + "\n\nTRANSCRIPT:\n" + win, max_out=2000)
             except Exception as e: print("recon window failed", str(e)[:100], file=sys.stderr); continue
-            rl = r.split("\n")
-            if 0.85 < len(r) / max(len(win), 1) < 1.15 and len(rl) == b - a and rl[0].lstrip().startswith("["):
-                lines[a:b] = rl
+            r = r.strip()
+            if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
+            try: edits = json.loads(r).get("edits", [])
+            except Exception: print("recon window returned non-JSON, skipped", file=sys.stderr); continue
+            for ed in edits[:20]:
+                f0, r0 = str(ed.get("find", "")), str(ed.get("replace", ""))
+                # conservative apply (Fable 1.10): exact single occurrence, no timestamps touched, sane length ratio - anything else is rejected, never guessed
+                if not f0 or "[" in f0 or win.count(f0) != 1 or not (0.3 < len(r0) / max(len(f0), 1) < 3.0):
+                    rejected += 1; continue
+                win = win.replace(f0, r0, 1); applied += 1
+            lines[a:b] = win.split("\n")
+        print(f"recon patches: {applied} applied, {rejected} rejected", flush=True)
         return "\n".join(lines)
-    try: out = cached(state, "reconw" + hashlib.md5(text.encode()).hexdigest(), go)
+    try: out = cached(state, "reconp" + hashlib.md5(text.encode()).hexdigest(), go)
     except Exception as e: print("recon skipped", str(e)[:100], file=sys.stderr); return text
     return out if 0.85 < len(out) / max(len(text), 1) < 1.15 else text
 
@@ -419,19 +432,22 @@ def build_transcript(src, out, state):
     from concurrent.futures import ThreadPoolExecutor
     def _prep(i):
         s, e = chunks[i]; p = state / f"c{i:03d}.ogg"
+        if OVERLAP_S: p = state / f"c{i:03d}o{int(OVERLAP_S)}.ogg"; s = max(0.0, s - (OVERLAP_S if i else 0))
         if not p.exists() or p.stat().st_size < 1000:
             tp = str(p) + ".part.ogg"; cut_audio(src, s, e, tp); os.replace(tp, p)
     with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(_prep, range(len(chunks))))   # all cuts up front, in parallel
     print(f"STAGE 2 transcribe 0/{len(chunks)}", flush=True)                                  # audio prep is over: move the bar now
     for i, (s, e) in enumerate(chunks):
+        s_eff = max(0.0, s - (OVERLAP_S if i else 0))   # overlap: the chunk starts earlier; its repeated head is dropped by dedupe_seam below
         p = state / f"c{i:03d}.ogg"
+        if OVERLAP_S: p = state / f"c{i:03d}o{int(OVERLAP_S)}.ogg"   # overlap changes the audio, so it gets its own cache files
         tail = " ".join(prev_text.split()[-TAIL_WORDS:]) if prev_text else ""
         r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", tail)
         engines.add(r["engine"])
         cur = clean(r["text"]).strip()
         if prev_text: cur = dedupe_seam(prev_text, cur)
         prev_text = cur
-        parts.append(shift(cur, s))
+        parts.append(shift(cur, s_eff))
         print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
     seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
     raw = "\n\n".join(parts)

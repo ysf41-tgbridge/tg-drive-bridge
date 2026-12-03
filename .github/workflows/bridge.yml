@@ -66,6 +66,7 @@ jobs:
           ACTION: ${{ github.event.client_payload.action || github.event.inputs.action }}
           MODE: ${{ github.event.client_payload.mode || github.event.inputs.mode }}
           NAME: ${{ github.event.client_payload.name }}
+          KIND: ${{ github.event.client_payload.kind }}
           IMAGES: ${{ github.event.client_payload.images }}
           RESUME: ${{ (github.event_name == 'schedule' || github.event.inputs.resume == '1') && '1' || '' }}
         run: |
