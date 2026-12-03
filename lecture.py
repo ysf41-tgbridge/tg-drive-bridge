@@ -278,7 +278,8 @@ GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lecture
 2. Fix clipped or misheard terms using the glossary and the medical context.
 3. Keep Egyptian Arabic as spoken: do NOT convert to Modern Standard Arabic, do NOT translate English terms to Arabic. Keep Quran/hadith with diacritics.
 4. Keep everything: no summary, no omitted repetitions, keep every [MM:SS] stamp and the order.
-5. Output ONLY the repaired transcript."""
+5. Plain text only: no markdown, no bold, no asterisks, no headers.
+6. Output ONLY the repaired transcript."""
 def transcribe_chunk(state, path, tag, prev_tail=""):
     """Dedicated transcription models only (Yusuf Dec 3 11:32 steering via main). Order: gemini-3.5-transcribe
     (same-model retries with backoff on 503/timeout), then Groq whisper-large-v3 then whisper-large-v3-turbo
@@ -302,7 +303,11 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
         try:
             res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s), lambda: {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)})   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
             w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
-            if w >= min_w: return res
+            if w >= min_w * 0.85:   # dedicated ASR counts leaner than chat models (fired rev59: 428<438 and 435<440 fell to whisper on a 1-2% margin); a real shortfall like 315<429 still falls
+                if os.environ.get("GROQ_API_KEY"):   # the dedicated ASR writes English terms in Arabic script (fired rev59): restore them with the same text-only repair whisper gets
+                    fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab())
+                    res = {"engine": GEMINI_ASR + "+repair", "text": repair_blocks(res["text"], fix)}
+                return res
             print(f"chunk too short on {GEMINI_ASR}: {w} words < {min_w}; falling to whisper", file=sys.stderr, flush=True)
             if best is None or w > best[0]: best = (w, res)
         except QuotaPause:
@@ -329,7 +334,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                     except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
             return out
         try:
-            return cached(state, tag + "groqrep", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})
+            return cached(state, tag + "groqrep2", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})   # r2: repair prompt gained the no-markdown rule (never trust a cached value from an older prompt)
         except QuotaPause: paused = True
     if best is not None and best[0] >= min_w * 0.6: return best[1]
     if paused:
@@ -338,6 +343,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
 
 def clean(t):
     t = html.unescape(html.unescape(t))
+    t = t.replace("**", "")   # fired rev59: repair/ASR sometimes emits markdown bold despite plain-text rules
     t = re.sub(r"(?<![\[\d:])(\d{1,2}:\d{2}:\d{2})(?![\]\d])", r"[\1]", t)   # bare HH:MM:SS -> [HH:MM:SS] (mid-line stamps)
     t = re.sub(r"(?<![\[\d:])(\d{1,2}:\d{2})(?![\]\d:])", r"[\1]", t)        # bare MM:SS -> [MM:SS]
     t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
