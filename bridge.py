@@ -60,12 +60,16 @@ def upload(path, name, mime="application/octet-stream"):
 
 
 def pending_files():
-    """Read pending bot updates (HTTP, no download) and list file messages."""
+    """Read pending bot updates (HTTP, no download): file messages to process, button taps to serve."""
     r = requests.get(BOT + "/getUpdates", params={"timeout": 0, "limit": 100}, timeout=60)
     r.raise_for_status()
     ups = r.json()["result"]
-    items = []
+    items, cbs = [], []
     for u in ups:
+        cq = u.get("callback_query")
+        if cq and (cq.get("data") or "").startswith("g|"):
+            cbs.append(cq)
+            continue
         m = u.get("message")
         if not m:
             continue
@@ -81,7 +85,7 @@ def pending_files():
             items.append({"update_id": u["update_id"], "chat_id": m["chat"]["id"],
                           "msg_id": m["message_id"], "kind": kind})
     last = ups[-1]["update_id"] if ups else None
-    return items, last
+    return items, cbs, last
 
 
 AUDIO_EXT = (".m4a", ".mp3", ".ogg", ".oga", ".opus", ".wav", ".aac", ".flac", ".mp4", ".m4b", ".webm", ".mkv", ".amr")
@@ -121,6 +125,72 @@ def send_pdf(chat_id, path, caption):
             log("send retry", e)
         time.sleep(5)
     return False
+
+
+KINDS = [("notes", "تفريغ طبي 📝"), ("verbatim", "تفريغ حرفي 📖"), ("questions", "أسئلة ❓"), ("pictures", "صور المحاضرة 🖼")]
+KIND_LABEL = dict(KINDS)
+
+
+def stash_pdfs(msg_id, pdfs):
+    """keep the run's PDFs in the cached state dir so button taps (this run or a later one) serve them instantly"""
+    d = os.path.join("tstate", "out", str(msg_id)); os.makedirs(d, exist_ok=True)
+    for f in pdfs:
+        kind = next((k for k, _ in KINDS if f.endswith("." + k + ".pdf")), None)
+        if kind: shutil.copy2(f, os.path.join(d, kind + ".pdf"))
+
+
+def stashed(msg_id, kind):
+    p = os.path.join("tstate", "out", str(msg_id), kind + ".pdf")
+    return p if os.path.exists(p) else None
+
+
+def send_keyboard(chat_id, msg_id, title, kinds):
+    """the Flow-style picker: one message, one button per generated output; the tap comes back as a callback_query"""
+    kb = [[{"text": KIND_LABEL[k], "callback_data": f"g|{k}|{msg_id}"} for k in kinds[i:i + 2]] for i in range(0, len(kinds), 2)]
+    m = tg("sendMessage", chat_id=chat_id, text=f"خلص التفريغ ✅\n{title}\nاختار اللي عايز تستلمه:", reply_markup=json.dumps({"inline_keyboard": kb}))
+    return bool(m)
+
+
+def serve_cb(cq):
+    """answer one button tap: send the stashed PDF, or say it is gone. Returns True if it was one of ours."""
+    d = (cq.get("data") or "").split("|")
+    if len(d) != 3 or d[0] != "g":
+        return False
+    _, kind, mid = d
+    sender = (cq.get("from") or {}).get("id")
+    if sender not in ALLOWED:
+        return False
+    p = stashed(mid, kind)
+    tg("answerCallbackQuery", callback_query_id=cq["id"], text="" if p else "الملف ده مش متاح عندي دلوقتي. ابعت التسجيل تاني وهجهزهولك.")
+    if p:
+        chat = ((cq.get("message") or {}).get("chat") or {}).get("id") or sender
+        send_pdf(chat, p, KIND_LABEL.get(kind, kind))
+    return True
+
+
+def poll_callbacks(deadline, floor):
+    """watch for button taps until the deadline; serve them live. Never acks past an unprocessed file message."""
+    seen = set()
+    while time.time() < deadline:
+        try:
+            ups = requests.get(BOT + "/getUpdates", params={"timeout": 0, "limit": 100}, timeout=60).json().get("result", [])
+        except Exception:
+            time.sleep(5); continue
+        blocked = False
+        for u in ups:
+            uid = u["update_id"]
+            if uid <= floor or uid in seen: continue
+            seen.add(uid)
+            cq = u.get("callback_query")
+            if cq and serve_cb(cq):
+                if not blocked: floor = uid
+            elif u.get("message"):
+                blocked = True   # a new file we will not process in this run: leave it (and everything after it) unacked
+        if not blocked:
+            try: requests.get(BOT + "/getUpdates", params={"offset": floor + 1, "timeout": 0}, timeout=60)
+            except Exception: pass
+        time.sleep(4)
+    return floor
 
 
 def tg(method, **data):
@@ -181,12 +251,13 @@ def run_transcribe(path, name, chat_id, msg_id, mode):
     if rc != 0:
         return "failed"
     pdfs = sorted(glob.glob(os.path.join(out, "*.pdf")))
-    labels = {"verbatim": "التفريغ الحرفي", "notes": "المذكرة", "questions": "الأسئلة المهمة", "pictures": "صور المحاضرة"}
     ok = True
-    for f in pdfs:
-        kind = next((k for k in labels if f.endswith("." + k + ".pdf")), "notes")
-        upload(f, os.path.basename(f), "application/pdf")
-        ok = send_pdf(chat_id, f, f"{labels[kind]} - {title}") and ok
+    for f in pdfs:   # Drive backup of everything, always
+        try: upload(f, os.path.basename(f), "application/pdf")
+        except Exception as e: log("drive upload failed", e); ok = False
+    stash_pdfs(msg_id, pdfs)
+    kinds = [k for k, _ in KINDS if any(f.endswith("." + k + ".pdf") for f in pdfs)]
+    ok = send_keyboard(chat_id, msg_id, title, kinds) and ok
     return "done" if ok else "failed"
 
 
@@ -227,7 +298,7 @@ def dispatched_items():
         return [{"update_id": None, "chat_id": None, "msg_id": None, "kind": "fetch", "action": "fetch"}], None
     if c and m:
         return [{"update_id": None, "chat_id": int(c), "msg_id": int(m), "kind": "dispatch", "action": os.environ.get("ACTION", "file"), "mode": os.environ.get("MODE", "")}], None
-    return None
+    return None   # dispatched_items() -> (items, last); callbacks come from the poll path only
 
 
 async def main():
@@ -236,15 +307,20 @@ async def main():
         lecture.vision_selftest()
         return 0
     d = dispatched_items()
-    items, last = d if d else pending_files()
-    log(f"{len(items)} file message(s) pending")
+    if d:
+        items, cbs, last = d[0], [], d[1]
+    else:
+        items, cbs, last = pending_files()
+    for cq in cbs:   # late taps from earlier runs: serve from the stash before doing new work
+        serve_cb(cq)
+    log(f"{len(items)} file message(s) pending, {len(cbs)} button tap(s)")
     if not items:
         if last is not None:
             ack(last)
         return 0
     client = TelegramClient("bridge_session", API_ID, API_HASH)
     await client.start(bot_token=BOT_TOKEN)
-    fails = 0
+    fails = 0; sent_kb = False
     os.makedirs("dl", exist_ok=True)
     for it in items:
         try:
@@ -304,6 +380,7 @@ async def main():
             if go:
                 mode = it["mode"] if it["kind"] == "resume" else (it["mode"] if it.get("mode") else transcribe_mode(cap))
                 r = run_transcribe(path, name, it["chat_id"], it["msg_id"], mode)
+                if r == "done": sent_kb = True
                 log("transcribe result:", r)
                 if r == "paused":
                     queue_add(it["chat_id"], it["msg_id"], mode)
@@ -319,6 +396,10 @@ async def main():
             fails += 1
             log("FAILED", it["msg_id"], type(e).__name__, e)
     await client.disconnect()
+    if sent_kb:   # Flow-style: stay around for the tap so the picked PDF lands in seconds
+        wait_min = int(os.environ.get("WAIT_MINUTES", "20"))
+        log(f"waiting up to {wait_min} min for button taps")
+        poll_callbacks(time.time() + wait_min * 60, last or 0)
     if fails == 0:
         if last is not None:
             ack(last)

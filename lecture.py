@@ -136,7 +136,7 @@ def groq_vision(prompt, images):
             except urllib.error.HTTPError as e:
                 msg = e.read().decode()[:200]; last = f"{m} {e.code} {msg[:100]}"
                 print("groq vision model failed:", last, flush=True)
-                if e.code in (429, 503): time.sleep(15 + 10 * i); continue
+                if e.code in (429, 503): time.sleep(8 + 6 * i); continue
                 break
             except Exception as e: last = f"{m} {e}"; print("groq vision model failed:", last, flush=True); time.sleep(5)
     raise RuntimeError("groq vision failed: " + str(last))
@@ -785,12 +785,12 @@ def render_verbatim(text, title, meta):
 
 # ---------- figures (free-licensed images only: Wikimedia Commons) ----------
 import urllib.request, urllib.parse, base64
-UA = {"User-Agent": "LectureBridge/1.0 (private study tool)"}
+UA = {"User-Agent": "LectureBridge/1.0 (https://github.com/ysf41-tgbridge/tg-drive-bridge; private study tool) python-urllib"}   # Wikimedia throttles generic/bare agents; a contactable UA avoids hidden backoff
 OKLIC = re.compile(r"^(cc[ -]by|cc0|public domain|pd|attribution)", re.I)
 def http(req, tries=5):
     for i in range(tries):
-        time.sleep(1.5)
-        try: return urllib.request.urlopen(req, timeout=60).read()
+        time.sleep(0.6)
+        try: return urllib.request.urlopen(req, timeout=25).read()
         except urllib.error.HTTPError as e:
             if e.code in (429, 503) and i < tries - 1: time.sleep(10 * (i + 1)); continue
             raise
@@ -839,8 +839,23 @@ def wiki_images(query):
     return out
 
 def wiki_article_images(title):
-    """Images of ONE named English-Wikipedia article (planner-curated pool)."""
+    """Images of ONE named English-Wikipedia article (planner-curated pool); the article's own lead image goes in first."""
     base = "https://en.wikipedia.org/w/api.php"
+    lead = []
+    try:
+        li = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode({"action":"query","prop":"pageimages","piprop":"name","titles":title,"redirects":1,"format":"json"}), headers=UA)))
+        for pg in li.get("query",{}).get("pages",{}).values():
+            nm = pg.get("pageimage")
+            if not nm or CHROME.search(nm): continue
+            fp = {"action":"query","titles":"File:" + nm,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"}
+            fd = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(fp), headers=UA)))
+            for p0 in fd.get("query",{}).get("pages",{}).values():
+                ii = (p0.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName",{}).get("value","")
+                if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg","image/png","image/svg+xml") or not OKLIC.match(lic): continue
+                cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p0["title"][5:].rsplit(".",1)[0]
+                lead.append({"title": p0["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": title,
+                             "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
+    except Exception as e: print("lead image failed", str(e)[:60], file=sys.stderr)
     p = {"action":"query","generator":"images","titles":title,"redirects":1,"gimlimit":50,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"}
     d = json.loads(http(urllib.request.Request(base + "?" + urllib.parse.urlencode(p), headers=UA)))
     out = []
@@ -851,7 +866,7 @@ def wiki_article_images(title):
         cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p2["title"][5:].rsplit(".",1)[0]
         out.append({"title": p2["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic, "wiki": title,
                     "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)})
-    return out
+    return lead + [x for x in out if x['title'] not in {l['title'] for l in lead}]
 
 USED = set()
 VISION_PROMPT = """You are a strict medical-illustration quality and safety filter for a medical-school lecture figure.
@@ -957,7 +972,7 @@ def _fig_pool(query, alt, article):
         except Exception as e: print("vetted failed", str(e)[:60], file=sys.stderr)
         try: add(wiki_images(q))
         except Exception as e: print("wiki failed", str(e)[:60], file=sys.stderr)
-        if len(pools) >= 8: break
+        if len(pools) >= 5: break   # enough candidates to score: deeper levels add minutes, not accuracy
     if len(pools) < 3:   # last resort: generic Commons diagram search on core terms
         for q in [core, " ".join(core.split()[:2])]:
             if not q: continue
@@ -1053,13 +1068,17 @@ def get_figure(state, query, alt=(), heading="", article=None):
         print(f"fig '{heading or query}': anchored {len(anchored)}/{len(ok)}", flush=True)
         for x in ok[:8]: print(f"   cand vetted={x.get('vetted','-')} anchored={_anchored(x)} :: {x['title'][:80]}", flush=True)
         m = (anchored or [None])[0]
-        print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}", flush=True)
+        alt = anchored[1] if len(anchored) > 1 else None   # second choice rides along: if the gate drops the main pick, the alt can rescue the topic in the same batched call
+        print(f"fig '{heading or query}': pick {m['title'] if m else 'NONE'}" + (f" (alt {alt['title']})" if m and alt else ""), flush=True)
         if not m: return {}
-        if "_raw" not in m: m["_raw"] = http(urllib.request.Request(m["thumb"], headers=UA))
-        USED.add(m["title"]); m["b64"] = base64.b64encode(m.pop("_raw")).decode(); m["mime"] = "image/png" if m["thumb"].lower().endswith(".png") else "image/jpeg"
-        m.pop("_score", None)
+        for x in (m, alt):
+            if not x: continue
+            if "_raw" not in x: x["_raw"] = http(urllib.request.Request(x["thumb"], headers=UA))
+            USED.add(x["title"]); x["b64"] = base64.b64encode(x.pop("_raw")).decode(); x["mime"] = "image/png" if x["thumb"].lower().endswith(".png") else "image/jpeg"
+            x.pop("_score", None)
+        if alt: m["_alt"] = alt
         return m
-    try: return cached(state, "fig37" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig38" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1098,7 +1117,7 @@ def resolve_figures(d, state):
         qlist = t.get("queries") or [t.get("query", "")]
         try: return get_figure(state, qlist[0], qlist[1:], t.get("heading", ""), t.get("article"))
         except Exception as e: print("figure failed", str(e)[:80], flush=True); return None
-    with ThreadPoolExecutor(3) as ex: figs = list(ex.map(_g, d["topics"]))   # figure lookups side by side (3 at once, polite to Wikimedia)
+    with ThreadPoolExecutor(6) as ex: figs = list(ex.map(_g, d["topics"]))   # all topics side by side: the figure stage was the wall-clock bottleneck (8.7 min -> target ~3)
     return _final_gate(d["topics"], figs, state)
 
 GATE_PROMPT = """You are the final reviewer for a medical-school lecture's figure PDF. For EACH image I give the intended topic. Judge two things per image:
@@ -1109,12 +1128,16 @@ Be strict: when unsure, genital=true or match=false. Fewer correct figures is be
 def _final_gate(topics, figs, state):
     pairs = [(i, t, f) for i, (t, f) in enumerate(zip(topics, figs), 1) if f]
     if not pairs: return figs
+    flat = []   # (topic number, 0=main/1=alt, topic, image dict): both choices reviewed in the same batched gate
+    for i, t, f in pairs:
+        flat.append((i, 0, t, f))
+        if f.get("_alt"): flat.append((i, 1, t, f["_alt"]))
     def go():
         verdicts = []
-        for c0 in range(0, len(pairs), 3):   # qwen3.x vision: max 3 images per request
-            chunk = pairs[c0:c0 + 3]
-            prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, t, _) in enumerate(chunk, 1))
-            imgs = [_shrink(f["b64"], f["mime"]) for _, _, f in chunk]
+        for c0 in range(0, len(flat), 3):   # qwen3.x vision: max 3 images per request
+            chunk = flat[c0:c0 + 3]
+            prompt = GATE_PROMPT + "\n\n" + "\n".join(f"Image {j}: intended topic = {t.get('heading','')}" for j, (_, _, t, _) in enumerate(chunk, 1))
+            imgs = [_shrink(x["b64"], x["mime"]) for _, _, _, x in chunk]
             full = prompt + '\nReturn JSON only: {"verdicts":[{"i":1,"genital":false,"match":true}]}'
             try: raw = groq_vision(full, imgs)
             except Exception as e:
@@ -1125,7 +1148,7 @@ def _final_gate(topics, figs, state):
         return json.dumps({"verdicts": verdicts})
     APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # fail-closed whitelist: only these file+topic-regex pairs may pass when no vision provider is reachable
     try:
-        key = "gate7" + "|".join((f["title"] + "@" + t.get("heading", "")) for _, t, f in pairs)
+        key = "gate8" + "|".join((x["title"] + "@" + t.get("heading", "")) for _, _, t, x in flat)
         def go_retry():
             try: return go()
             except Exception as e:
@@ -1134,18 +1157,30 @@ def _final_gate(topics, figs, state):
                 return go()
         raw = cached(state, key, go_retry)
         v = {int(x.get("i", 0)): x for x in json.loads(raw).get("verdicts", [])}
+        verdict = {}
+        for pos, (i, which, t, x) in enumerate(flat, 1):
+            d = v.get(pos)
+            verdict[(i, which)] = bool(d) and not d.get("genital") and d.get("match")
+            print(f"gate '{t.get('heading','')}' {'main' if which == 0 else 'alt'}: {x['title']} genital={d.get('genital') if d else '?'} match={d.get('match') if d else '?'} -> {'KEEP' if verdict[(i, which)] else 'DROP'}", flush=True)
         out = list(figs)
-        for j, (i, t, f) in enumerate(pairs, 1):
-            d = v.get(j)
-            ok = bool(d) and not d.get("genital") and d.get("match")
-            print(f"gate '{t.get('heading','')}': {f['title']} genital={d.get('genital') if d else '?'} match={d.get('match') if d else '?'} -> {'KEEP' if ok else 'DROP'}", flush=True)
-            if not ok: out[i - 1] = None
+        for i, t, f in pairs:
+            if verdict.get((i, 0)): continue   # main pick passed
+            alt = f.get("_alt")
+            if alt and verdict.get((i, 1)):   # main dropped, alt passed: promote the alt
+                alt.pop("_alt", None); out[i - 1] = alt
+                print(f"gate '{t.get('heading','')}': promoted alt {alt['title']}", flush=True)
+            else:
+                out[i - 1] = None
         return out
     except Exception as e:
         print("final gate unavailable, fail-closed to approved pairs only:", str(e)[:100], file=sys.stderr)
         out = list(figs)
         for i, t, f in pairs:
             ok = f["title"] in APPROVED and re.search(APPROVED[f["title"]], t.get("heading", ""), re.I)
+            alt = f.get("_alt")
+            if not ok and alt:
+                ok = alt["title"] in APPROVED and re.search(APPROVED[alt["title"]], t.get("heading", ""), re.I)
+                if ok: alt.pop("_alt", None); out[i - 1] = alt; continue
             print(f"gate-fallback '{t.get('heading','')}': {f['title']} -> {'KEEP' if ok else 'DROP'}", flush=True)
             if not ok: out[i - 1] = None
         return out
@@ -1156,6 +1191,7 @@ def render_pictures(d, figs):
     for i, (t, f) in enumerate(zip(d["topics"], figs), 1):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
+        f.pop("_alt", None)
         n += 1; h += f"<div class=sec><b>{n:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
     return page(d["title"], h), n
 
