@@ -919,6 +919,21 @@ def _vision_pick(pool, topic):
     ranked.sort(key=lambda x: -x[0])
     return [x[1] for x in ranked]
 
+APPROVED_PAIRS = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic", "File:Bladder and nearby organs (female).jpg": r"female"}   # fail-closed whitelist AND trusted-source seeds: each pair visually verified page-by-page in the delivered rev50 package; whitelist applies only when no vision provider is reachable
+
+def commons_by_title(title):
+    """fetch one exact Commons file as a pool entry - used to seed APPROVED_PAIRS so ranking changes can never starve a trusted plate."""
+    u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","titles":title,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
+    d = json.loads(http(urllib.request.Request(u, headers=UA)))
+    for p in d.get("query",{}).get("pages",{}).values():
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
+        if not ii.get("thumburl"): return None
+        lic = md.get("LicenseShortName",{}).get("value","")
+        cap = html.unescape(re.sub(r"<[^>]+>","",md.get("ImageDescription",{}).get("value",""))) or p["title"][5:].rsplit(".",1)[0]
+        return {"title": p["title"], "thumb": ii["thumburl"], "page": ii.get("descriptionurl",""), "license": lic,
+                "author": re.sub(r"<[^>]+>","",md.get("Artist",{}).get("value",""))[:80], "caption": trim(cap)}
+    return None
+
 def commons_raw(q, n=6):
     u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":q,"gsrlimit":n,
         "prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":1000,"format":"json"})
@@ -1056,6 +1071,12 @@ def get_figure(state, query, alt=(), heading="", article=None):
                     for x in addc: x["_score"] = 999   # hand-picked trusted plates outrank search junk; the gate still vets them
                     pool = addc + pool
                 except Exception as e: print("curated failed", str(e)[:60], file=sys.stderr)
+        for atitle, are in APPROVED_PAIRS.items():
+            if re.search(are, heading or "", re.I) and not any(x["title"] == atitle for x in pool):
+                try:
+                    sx = commons_by_title(atitle)
+                    if sx: sx["vetted"] = "APPROVED"; sx["_score"] = 1000; pool.insert(0, sx)
+                except Exception as e: print("approved seed failed", atitle, str(e)[:60], file=sys.stderr)
         print(f"fig '{heading or query}': pool {len(pool)}", flush=True)
         if not pool: return {}
         def _dup(tt):
@@ -1078,7 +1099,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
             x.pop("_score", None)
         if alt2: m["_alt"] = alt2
         return m
-    try: return cached(state, "fig38" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig39" + (heading or query) + "|" + query, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1146,9 +1167,9 @@ def _final_gate(topics, figs, state):
             for x in json.loads(raw).get("verdicts", []):
                 verdicts.append({"i": int(x.get("i", 0)) + c0, "genital": x.get("genital"), "match": x.get("match")})
         return json.dumps({"verdicts": verdicts})
-    APPROVED = {"File:Prostate - Gray1153.png": r"prostat", "File:Prostatic urethra.svg": r"sphincter|prostatic"}   # fail-closed whitelist: only these file+topic-regex pairs may pass when no vision provider is reachable
+    APPROVED = APPROVED_PAIRS
     try:
-        key = "gate8" + "|".join((x["title"] + "@" + t.get("heading", "")) for _, _, t, x in flat)
+        key = "gate9" + "|".join((x["title"] + "@" + t.get("heading", "")) for _, _, t, x in flat)
         def go_retry():
             try: return go()
             except Exception as e:
