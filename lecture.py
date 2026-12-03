@@ -1423,7 +1423,7 @@ def notes_windowed(text, state):
     for n, b in enumerate(blocks):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
-        j = cached(state, "nwin3" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        j = cached(state, "nwin4" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
@@ -1472,18 +1472,22 @@ def glossary_restore(d, text, state):
     heads = [t.get("heading", "") for t, _ in subs]
     lst = "\n".join(f"TERM {w}: " + " || ".join(ls) for w, ls in items)
     pp = ("Lecture notes are missing the terms below. For EACH term that is a real anatomy/medical term the lecturer actually states, write ONE short English bullet using only what the quoted transcript line says, containing the exact term, and name the existing subsection it belongs to (copy one of the HEADINGS exactly). SKIP any term that is a speech-recognition garble, a non-medical word, or whose line says nothing usable. Never add facts that are not in the line. Return JSON {\"adds\": [{\"term\": str, \"heading\": str, \"bullet\": str}]}.\n\nHEADINGS:\n" + "\n".join(heads) + "\n\n" + lst)
-    j = cached(state, "gloss1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, "gloss", state))
-    n = 0
-    for a in (j.get("adds") or []) if isinstance(j, dict) else []:
+    j = cached(state, "gloss2" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, "gloss", state))
+    n = 0; rej = []
+    import difflib
+    adds = (j.get("adds") if isinstance(j, dict) else None) or []
+    print(f"glossary: LLM returned {len(adds)} adds (json keys {list(j.keys()) if isinstance(j, dict) else type(j).__name__})", flush=True)
+    for a in adds:
         try:
             term, hd, bl = str(a["term"]).lower(), str(a["heading"]).strip().lower(), str(a["bullet"]).strip()
-            if term not in bl.lower() or term not in {w for w, _ in items} or len(bl.split()) < 4: continue
-            tgt = next((t for t, _ in subs if t.get("heading", "").strip().lower() == hd), None)
-            if not tgt: continue
+            if term not in bl.lower() or term not in {w for w, _ in items} or len(bl.split()) < 4: rej.append((term, "term/bullet")); continue
+            hm = difflib.get_close_matches(hd, [h.strip().lower() for h in heads if h], 1, 0.6)
+            tgt = next((t for t, _ in subs if hm and t.get("heading", "").strip().lower() == hm[0]), None)
+            if not tgt: rej.append((term, "heading " + hd[:30])); continue
             bl_ = tgt.setdefault("bullets", [])
             bl_.append({"text": bl} if bl_ and isinstance(bl_[0], dict) else bl); n += 1
         except Exception: continue
-    print(f"glossary restore: {n} bullets added for {len(items)} missing terms", flush=True)
+    print(f"glossary restore: {n} bullets added for {len(items)} missing terms; rejected {rej[:10]}", flush=True)
     return d
 
 def _notes_words(d):
@@ -1619,15 +1623,15 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow9"+h, mk)
+        d = cached(state, "flow10"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow9audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow10audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         d = verify_questions(d, text)
-        if os.environ.get("MCQ_HYBRID", "1") == "1":
+        if os.environ.get("MCQ_HYBRID", "0") == "1":
             d["mcq"] = cached(state, "qmcq5"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
