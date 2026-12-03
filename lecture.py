@@ -627,7 +627,8 @@ def t1_terms(emitted_text, seed=(), k=30):
 def t1_title_seed(state, title, n=30):
     """lecture-specific starter glossary from the TITLE/topic only (text model, never audio, no Flow/reference input). Cached; any failure returns []."""
     if not title.strip(): return []
-    if (os.environ.get("T1_SEED") or "").strip() == "module": return t1_module_glossary(title)   # lab: skip the text model, use the clean module file only
+    mod = t1_module_glossary(title)
+    if mod: return mod   # a clean module glossary file wins over the text-model guess (deterministic, no quota)
     def go():
         j = groq_chat('List up to %d English medical terms (standard textbook spelling, lowercase, 1-3 words each) likely to be spoken in an Egyptian-Arabic university lecture titled "%s". Return JSON {"terms": [str]}.' % (n, title.replace('"', "'")[:120]), as_json=True, max_out=600)
         return [t.strip() for t in (j.get("terms") if isinstance(j, dict) else []) if isinstance(t, str) and 2 < len(t) < 40 and re.fullmatch(r"[A-Za-z][A-Za-z '\-]*", t.strip())][:n]
