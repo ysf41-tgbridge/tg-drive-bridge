@@ -13,7 +13,7 @@ calls = {"n": 0, "bad": 0}
 def llm(p):
     calls["n"] += 1
     try:
-        r = lecture.groq_chat(p, as_json=True)
+        r = lecture.ghmodels_chat(p, True) if os.environ.get('GHM') == 'first' else lecture.groq_chat(p, as_json=True)   # GHM=first: verify GitHub Models directly (lab)
         if isinstance(r, str):
             r = r.strip()
             if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()

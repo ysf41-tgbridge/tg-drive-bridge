@@ -275,7 +275,7 @@ GHM_MODELS = ["openai/gpt-4.1-mini", "openai/gpt-4.1", "meta/llama-3.3-70b-instr
 def ghmodels_chat(prompt, as_json=False, max_out=2500):
     """TEXT stages only. GitHub Models (free, no card): workflow GITHUB_TOKEN with models:read, enabled only when GHM=1 (workflow input ghm). Never used for audio."""
     k = os.environ.get("GITHUB_MODELS_TOKEN")
-    if not k or (os.environ.get("GHM") or "").strip() != "1": raise RuntimeError("github models disabled")
+    if not k or (os.environ.get("GHM") or "").strip() not in ("1", "first"): raise RuntimeError("github models disabled")
     last = None
     for m in GHM_MODELS:
         body = {"model": m, "messages": [{"role": "user", "content": prompt + ("\n\nReturn only a valid JSON object, no prose." if as_json else "")}], "temperature": 0, "max_tokens": max_out}
