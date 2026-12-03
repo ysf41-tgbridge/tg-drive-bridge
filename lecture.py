@@ -1391,6 +1391,18 @@ def notes_windowed(text, state):
         k = " ".join(sorted(_norm(x)))
         if k and k not in seen: seen.add(k); hy2.append(x)
     d = {"title": "Lecture Notes", "chapters": chapters, "high_yield": hy2[:14]}
+    if len(hy2) < 5:   # windows rarely volunteer high-yield lines (fired rev63c: page empty): pick from the finished notes by number, so the page holds only existing note text, nothing new
+        flat = []
+        for ch in chapters:
+            for sc in ch.get("sections") or []:
+                for t in sc.get("subsections") or []:
+                    for b in t.get("bullets") or []: flat.append(b["text"] if isinstance(b, dict) else str(b))
+        try:
+            lst = "\n".join(f"{i+1}. {x}" for i, x in enumerate(flat))
+            r = cached(state, "hypick1" + hashlib.md5(lst.encode()).hexdigest(), lambda: groq_chat("Below are numbered study-note statements from one lecture. Pick the 10 to 14 statements a student must memorize for the exam (numbers, superlatives, openings, sphincter types, supplies the lecturer stressed). Strict JSON only: {\"pick\": [numbers]}\n\n" + lst, as_json=True, max_out=400))
+            idx = [int(i) for i in json.loads(r).get("pick", []) if 1 <= int(i) <= len(flat)]
+            d["high_yield"] = [flat[i - 1] for i in dict.fromkeys(idx)][:14]
+        except Exception as e: print("high-yield pick failed", str(e)[:100], file=sys.stderr)
     return d
 
 def _notes_words(d):
@@ -1443,7 +1455,7 @@ def mcq_gate(items, text):
             if any(i != a and (low[i] in right or right in low[i]) for i in range(4)): raise ValueError("distractor contains answer")
             quote = str(x.get("quote", "")).strip()
             parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", quote) if p.strip()]
-            if not parts or any(_qscore(ttok_s, ttok, p) < 0.8 for p in parts): raise ValueError("quote not verbatim")
+            if not parts or sum(len(p.split()) for p in parts) < 5 or any(_qscore(ttok_s, ttok, p) < 0.8 for p in parts): raise ValueError("quote not verbatim or under 5 words")
             cw = [w for w in re.findall(r"[a-z]{4,}", right)]
             tl = text.lower()
             if cw and sum(1 for w in cw if w in tl) / len(cw) < 0.5: raise ValueError("answer terms absent from transcript")
@@ -1465,7 +1477,7 @@ def mcqs_windowed(text, state):
     items = []
     for n, b in enumerate(split_lines(text, WIN_WORDS * 2)):
         pp = MCQ_WIN_PROMPT + b
-        j = cached(state, "mwin2" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
+        j = cached(state, "mwin3" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
         items += [x for x in (j.get("mcq") or []) if isinstance(x, dict)]
     return mcq_gate(items, text)[:25]
 
@@ -1474,7 +1486,7 @@ def render_mcqs(mcqs):
     L = "ABCD"
     h = "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Multiple Choice Questions</div>"
     for i, x in enumerate(mcqs, 1):
-        h += f"<div class=q><span class=ts>MCQ{i}</span> <b>{E(x['q'])}</b></div><ul style='list-style:none;padding-left:6px'>" + "".join(f"<li>{L[k]}. {E(o)}</li>" for k, o in enumerate(x["options"])) + "</ul>"
+        h += f"<div style='break-inside:avoid'><div class=q><span class=ts>MCQ{i}</span> <b>{E(x['q'])}</b></div><ul style='list-style:none;padding-left:6px'>" + "".join(f"<li>{L[k]}. {E(o)}</li>" for k, o in enumerate(x["options"])) + "</ul></div>"
     h += "<div style='break-before:page'></div><div class=sec><b>&#10003;</b>MCQ Answer Key</div>"
     for i, x in enumerate(mcqs, 1):
         h += f"<div class=q><span class=ts>MCQ{i}</span> <b>{L[x['answer']]}. {E(x['options'][x['answer']])}</b></div>"
@@ -1516,7 +1528,7 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow5"+h, mk)
+        d = cached(state, "flow6"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
         d = cached(state, "flow3audit"+h, lambda: audit_notes(d, text))
@@ -1525,7 +1537,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         d = verify_questions(d, text)
         if os.environ.get("MCQ_HYBRID", "1") == "1":
-            d["mcq"] = cached(state, "qmcq2"+h, lambda: mcqs_windowed(text, state))
+            d["mcq"] = cached(state, "qmcq3"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
         return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
