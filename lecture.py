@@ -1368,6 +1368,39 @@ def _wjson(prompt, tag, state, tries=2):
         except Exception as e: last = e; time.sleep(6)
     print("window json failed", tag, str(last)[:100], file=sys.stderr); return {}
 
+def _consolidate(chapters):
+    """deterministic post-merge (rev63f: windows repeat chapters and part headings): chapters by subject key (female / male / title),
+    subsections by normalized heading, near-identical bullets/callouts dropped. No LLM, no new text."""
+    def ckey(t):
+        t = (t or "").lower()
+        return "female" if "female" in t else ("male" if re.search(r"\bmale\b", t) else re.sub(r"[^a-z]+", " ", t).strip())
+    def hkey(t): return " ".join(sorted(set(re.findall(r"[a-z]{3,}", (t or "").lower())) - {"part", "urethra", "urethral", "the", "and", "anatomy"})) or (t or "").lower()
+    def jac(a, b):
+        a, b = _norm(a), _norm(b)
+        return len(a & b) / max(len(a | b), 1)
+    order, byc = [], {}
+    for ch in chapters:
+        k = ckey(ch.get("title"))
+        if k not in byc: byc[k] = {"title": ch.get("title", ""), "subs": [], "idx": {}}; order.append(k)
+        c = byc[k]
+        for sc in ch.get("sections") or []:
+            for t in sc.get("subsections") or []:
+                hk = hkey(t.get("heading"))
+                if hk not in c["idx"]: c["idx"][hk] = {"heading": t.get("heading", ""), "bullets": [], "table": None, "callouts": []}; c["subs"].append(c["idx"][hk])
+                m = c["idx"][hk]
+                for b in t.get("bullets") or []:
+                    bt = b["text"] if isinstance(b, dict) else str(b)
+                    if not any(jac(bt, (x["text"] if isinstance(x, dict) else str(x))) >= 0.7 for x in m["bullets"]): m["bullets"].append(b)
+                if t.get("table") and not m["table"]: m["table"] = t["table"]
+                for co in t.get("callouts") or []:
+                    items = [i for i in (co.get("items") or []) if not any(jac(i, j) >= 0.7 for c2 in m["callouts"] for j in (c2.get("items") or []))]
+                    if items: m["callouts"].append(dict(co, items=items))
+    out = []
+    for k in order:
+        c = byc[k]; subs = [x for x in c["subs"] if x["bullets"] or x["table"] or x["callouts"]]
+        out.append({"title": c["title"], "sections": [{"pill_title": "", "subsections": subs}]})
+    return out
+
 def notes_windowed(text, state):
     blocks = split_lines(text, WIN_WORDS); parts = []
     for n, b in enumerate(blocks):
@@ -1385,6 +1418,7 @@ def notes_windowed(text, state):
             if prev and (_norm(prev.get("title", "")) & _norm(ch.get("title", "")) or prev.get("title", "").strip().lower() == ch.get("title", "").strip().lower()):
                 prev["sections"] = (prev.get("sections") or []) + (ch.get("sections") or [])   # same subject continues across windows: one chapter, no LLM reduce
             else: chapters.append({"title": ch.get("title", ""), "sections": list(ch.get("sections") or [])})
+    chapters = _consolidate(chapters)
     for i, ch in enumerate(chapters, 1): ch["number"] = f"{i:02d}"
     seen, hy2 = set(), []
     for x in hy:   # deterministic dedupe only
@@ -1528,10 +1562,10 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow6"+h, mk)
+        d = cached(state, "flow7"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow6audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow7audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
