@@ -55,17 +55,40 @@ ALT = {
  "perineum": ["perineum", "urogenital triangle", "perineal region"],
  "prostatic_urethra": ["prostatic urethra", "urethral crest", "prostate urethra lumen"],
 }
+
+ALT.update({
+ "urinary_bladder": ["urinary bladder anatomy", "bladder wall detrusor", "urinary bladder sagittal"],
+ "membranous_urethra": ["deep perineal pouch", "urogenital diaphragm male", "perineal membrane urethra", "sphincter urethrae deep pouch"],
+ "spongy_urethra": ["bulb of penis urethra", "corpus spongiosum urethra schematic", "male urethra parts diagram"],
+ "male_urethra": ["male urethra anatomy plate", "urethra male labeled", "male urethra Gray anatomy"],
+ "female_urethra": ["female urethra bladder sagittal", "female urethra meatus diagram", "female urinary bladder urethra"],
+ "external_meatus": ["urethral meatus female", "external urethral meatus male", "urethral openings"],
+ "int_urethral_sphincter": ["bladder neck smooth muscle", "urethrovesical junction", "bladder outlet sphincter"],
+ "ext_urethral_sphincter": ["external urethral sphincter male", "external urethral sphincter female", "sphincter urethrae"],
+ "male_pelvis_sagittal": ["male pelvis sagittal diagram", "male pelvic organs lateral", "bladder prostate rectum sagittal"],
+ "perineal_membrane": ["perineal membrane", "urogenital diaphragm", "deep perineal space"],
+ "pelvic_diaphragm": ["pelvic diaphragm superior view", "levator ani coccygeus", "pelvic floor anatomy"],
+ "ejaculatory_duct": ["ejaculatory ducts prostate", "seminal colliculus urethra", "prostate utricle"],
+ "ductus_deferens": ["ductus deferens ampulla", "vas deferens bladder", "spermatic cord structures"],
+ "prostate_vessels": ["prostatic venous plexus", "vesical venous plexus male", "prostate blood supply"],
+ "puboprostatic_lig": ["puboprostatic ligament", "pubovesical ligament female", "bladder support ligaments"],
+ "bladder_innervation": ["micturition reflex arc", "bladder parasympathetic sympathetic", "urinary bladder nerve supply diagram"],
+ "urethra_catheterization": ["male urethra curves", "catheter urethra anatomy", "urethral catheterization diagram"],
+ "renal_pelvis": ["kidney coronal section", "renal sinus calyces", "kidney pelvis ureter"],
+ "prostatic_plexus": ["prostatic plexus veins", "vesicoprostatic plexus", "pelvic venous plexus male"],
+})
+
 def main():
     con = sqlite3.connect("/tmp/catdata/staging.db")
     import hashlib
     for tid, qs in ALT.items():
         have = con.execute("SELECT COUNT(*) FROM cand WHERE term_id=?", (tid,)).fetchone()[0]
-        if have >= 4: continue
+        if have >= 6: continue
         got = 0
         for q in qs:
-            if have + got >= 6: break
+            if have + got >= 7: break
             for x in C.search(q + " filetype:bitmap", 6) + C.search('incategory:"Gray\'s_Anatomy_plates" ' + q, 6):
-                if have + got >= 6: break
+                if have + got >= 7: break
                 h = hashlib.md5(x["title"].encode()).hexdigest()[:12]
                 ext = ".png" if x["thumb"].lower().endswith(".png") else ".jpg"
                 loc = os.path.join(C.IMG, h + ext)

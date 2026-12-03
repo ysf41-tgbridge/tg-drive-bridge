@@ -415,7 +415,7 @@ async def main():
                 src = os.path.join(out, name); os.replace(path, src)
                 env = dict(os.environ); env["TSTATE"] = "tstate"
                 args = [sys.executable, "lecture.py", src, out, "--mode", it.get("mode") or "all", "--title", os.path.splitext(name)[0]]
-                if os.path.exists("lab_transcript.txt"): args += ["--transcript", "lab_transcript.txt"]   # pinned test fixture: iterate notes/questions on a stable transcript
+                if os.path.exists("lab_transcript.txt") and not (os.environ.get("OVERLAP_S") or "").strip(): args += ["--transcript", "lab_transcript.txt"]   # pinned test fixture: iterate notes/questions on a stable transcript; skipped when an overlap is requested so the full transcription path (cut+transcribe+seam merge+reconcile) is really exercised
                 rc = subprocess.run(args, env=env).returncode
                 log("lab result", rc); fails += (rc not in (0, 75))
                 for f in sorted(glob.glob(os.path.join(out, "*.pdf")) + glob.glob(os.path.join(out, "*.transcript.txt"))):   # to Drive only (account 41), for review in the Gemini app; nothing goes to Telegram
