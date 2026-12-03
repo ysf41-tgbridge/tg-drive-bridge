@@ -1423,7 +1423,7 @@ def notes_windowed(text, state):
     for n, b in enumerate(blocks):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
-        j = cached(state, "nwin4" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        j = cached(state, "nwin5" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
@@ -1456,6 +1456,8 @@ def notes_windowed(text, state):
         except Exception as e: print("high-yield pick failed", str(e)[:100], file=sys.stderr)
     try: d = glossary_restore(d, text, state)
     except Exception as e: print("glossary restore failed", str(e)[:100], file=sys.stderr)
+    try: d = clean_bullets(d, state)
+    except Exception as e: print("clean_bullets failed", str(e)[:100], file=sys.stderr)
     return d
 
 def glossary_restore(d, text, state):
@@ -1488,6 +1490,45 @@ def glossary_restore(d, text, state):
             bl_.append({"text": bl} if bl_ and isinstance(bl_[0], dict) else bl); n += 1
         except Exception: continue
     print(f"glossary restore: {n} bullets added for {len(items)} missing terms; rejected {rej[:10]}", flush=True)
+    return d
+
+def clean_bullets(d, state):
+    """rev63k: no Arabic script in notes bullets (rewrite in English from the bullet itself, else drop) and no near-duplicate bullets inside a chapter"""
+    AR = re.compile(r"[\u0600-\u06FF]")
+    refs = []
+    for ch in d.get("chapters") or []:
+        for sc in ch.get("sections") or []:
+            for t in sc.get("subsections") or []:
+                for i, b in enumerate(t.get("bullets") or []):
+                    tx = b["text"] if isinstance(b, dict) else str(b)
+                    if AR.search(tx): refs.append((t, i, tx))
+    fixed = {}
+    if refs:
+        lst = "\n".join(f"{n+1}. {tx}" for n, (_, _, tx) in enumerate(refs))
+        pp = "Each numbered line below is a lecture-note bullet that contains Egyptian Arabic script mixed with English medical terms. Rewrite each as ONE clean English study-note bullet that keeps exactly the same facts (no new facts, no Arabic script, English medical terms unchanged). If the line carries no clear medical fact, return an empty string for it. Return JSON {\"out\": [str, ...]} with exactly one entry per line, same order.\n\n" + lst
+        j = cached(state, "arclean1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, "arclean", state))
+        out = (j.get("out") if isinstance(j, dict) else None) or []
+        for n, (t, i, tx) in enumerate(refs):
+            r = str(out[n]).strip() if n < len(out) else ""
+            if r and not AR.search(r) and len(r.split()) >= 4: fixed[(id(t), i)] = r
+    nfix = nd = 0
+    for ch in d.get("chapters") or []:
+        seen = []
+        for sc in ch.get("sections") or []:
+            for t in sc.get("subsections") or []:
+                new = []
+                for i, b in enumerate(t.get("bullets") or []):
+                    tx = b["text"] if isinstance(b, dict) else str(b)
+                    if AR.search(tx):
+                        r = fixed.get((id(t), i))
+                        if not r: nd += 1; continue
+                        tx = r; nfix += 1
+                        b = {"text": r} if isinstance(b, dict) else r
+                    k = _norm(tx)
+                    if k and any(len(k & p) / max(len(k | p), 1) >= 0.8 for p in seen): nd += 1; continue
+                    seen.append(k); new.append(b)
+                t["bullets"] = new
+    print(f"clean_bullets: {len(refs)} arabic bullets, {nfix} rewritten in English, {nd} dropped (arabic or duplicate)", flush=True)
     return d
 
 def _notes_words(d):
@@ -1623,10 +1664,11 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow10"+h, mk)
+        d = cached(state, "flow11"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow10audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
+        d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
