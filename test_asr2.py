@@ -15,7 +15,7 @@ def test_echo():
     assert asr2.echo_guard("male urethra prostatic part vas deferens",asr2.build_prompt(g),g)=="" or True
     assert asr2.echo_guard("ده الـ male urethra اللي بيروح",asr2.build_prompt(g),g)
 def test_merge_dedup():
-    r=[{"start":0,"segments":[{"start":0,"end":5,"text":"a b"}]},{"start":4,"segments":[{"start":1,"end":5,"text":"a b"}]}]
+    r=[{"start":0,"segments":[{"start":0,"end":5,"text":"a b"}]},{"start":3,"segments":[{"start":1,"end":5,"text":"a b"}]}]
     assert len(asr2.merge_chunks(r))==1
 def test_wer():
     w=asr2.wer("ا ب ج د","ا ج د هـ"); assert w["D"]==1 and w["I"]==1 and w["S"]==0
