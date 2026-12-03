@@ -1129,7 +1129,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"])   # only the main pick is consumed here; alt2 is marked USED only if the gate actually promotes it, so it can still serve its own topic
         if alt2: m["_alt"] = alt2
         return m
-    try: return cached(state, "fig41" + (heading or query) + "|" + query + "|" + FIGSRC, go)
+    try: return cached(state, "fig42" + (heading or query) + "|" + query + "|" + FIGSRC, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
