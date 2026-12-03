@@ -197,7 +197,7 @@ GROQ_TEXT = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]   
 GEMINI_TEXT_FALLBACK = os.environ.get("GEMINI_TEXT_FALLBACK", "1") == "1"      # only if every Groq text model fails
 class TooBig(Exception): pass
 
-def groq_chat(prompt, as_json=False, max_out=2500, first=None):
+def _groq_chat_impl(prompt, as_json=False, max_out=2500, first=None):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     last = None
@@ -223,6 +223,54 @@ def groq_chat(prompt, as_json=False, max_out=2500, first=None):
                 break
             except Exception as e: last = f"{m} {e}"; time.sleep(5)
     raise RuntimeError("groq text failed: " + str(last))
+
+_OR_MODELS = []
+def openrouter_free_models(as_json=False):
+    """free text->text models, discovered live (the free list changes weekly); only models whose prompt AND completion price are exactly 0. Never audio, never images-only."""
+    if not _OR_MODELS:
+        req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers={"User-Agent": "lecture-bridge/1.0"})
+        d = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        for m in d.get("data") or []:
+            p = m.get("pricing") or {}
+            if str(p.get("prompt")) == "0" and str(p.get("completion")) == "0" and (m.get("architecture") or {}).get("modality") == "text->text" and not m["id"].startswith("~") and (m.get("context_length") or 0) >= 32000:
+                _OR_MODELS.append((m["id"], "response_format" in (m.get("supported_parameters") or [])))
+        _OR_MODELS.sort(key=lambda x: (not x[0].endswith(":free"), not x[1]))   # :free ids first, JSON-capable first
+    return [m for m, j in _OR_MODELS if j or not as_json] + ([m for m, j in _OR_MODELS if not j] if as_json else [])
+
+def openrouter_chat(prompt, as_json=False, max_out=2500, tries_models=4):
+    """TEXT stages only (notes, repair, questions). Enabled only when OPENROUTER_API_KEY exists. One key. OpenAI-compatible endpoint. Free models only."""
+    k = os.environ.get("OPENROUTER_API_KEY")
+    if not k: raise RuntimeError("no openrouter key")
+    last = None
+    for m in openrouter_free_models(as_json)[:tries_models]:
+        if not (m.endswith(":free") or True): continue
+        body = {"model": m, "messages": [{"role": "user", "content": prompt + ("\n\nReturn only a valid JSON object, no prose." if as_json else "")}], "temperature": 0, "max_tokens": max_out}
+        for i in range(2):
+            req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", json.dumps(body).encode(),
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0", "X-Title": "lecture-bridge"})
+            try:
+                j = json.loads(urllib.request.urlopen(req, timeout=180).read())
+                t = (j["choices"][0]["message"].get("content") or "")
+                t = re.sub(r"<think>.*?</think>", "", t, flags=re.S).strip()
+                if as_json and t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
+                if t: print(f"openrouter ok: {m}", flush=True); return t
+                last = f"{m} empty"; break
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:100]}"
+                if e.code == 429 and re.search(r"per.?day|daily", msg, re.I): break
+                if e.code in (429, 502, 503): time.sleep(10 + 10 * i); continue
+                break
+            except Exception as e: last = f"{m} {e}"; time.sleep(3)
+    raise RuntimeError("openrouter text failed: " + str(last))
+
+def groq_chat(prompt, as_json=False, max_out=2500, first=None):
+    """text provider chain: Groq models first; when Groq has no key or every model fails (quota), OpenRouter free models take over (if its key exists)."""
+    try: return _groq_chat_impl(prompt, as_json, max_out, first)
+    except TooBig: raise
+    except Exception as e:
+        if not os.environ.get("OPENROUTER_API_KEY"): raise
+        print("groq unavailable, openrouter takes over:", str(e)[:80], file=sys.stderr, flush=True)
+        return openrouter_chat(prompt, as_json, max_out)
 
 def split_lines(text, words=700):
     blocks, cur, n = [], [], 0
