@@ -1353,7 +1353,7 @@ This is ONE WINDOW (part %d of %d, about 4 minutes) of a longer lecture. Write n
        "callouts": [{"type": "mcq_point" | "important", "items": [str], "source_ts": "MM:SS"}]}]}]}],
  "high_yield": [str]}
 Rules: chapter title = the subject (e.g. Male Urethra, Female Urethra); every named part gets its own subsection headed with exactly the part's name; high_yield = at most 3 one-line must-memorize facts that THIS window states (empty list if none); callouts only where the lecturer voiced an exam cue; keep English terms in English; plain text only, no markdown.'''
-MCQ_WIN_PROMPT = '''From this lecture window write 2 to 3 exam MCQs strictly from facts the lecturer states in it (no textbook additions, no invented facts). Each has exactly 4 options of the same anatomical category, exactly one correct, plausible distractors, no "all of the above"/"none of the above". "quote" = an EXACT contiguous snippet of the transcript (Arabic as written) that proves the correct answer; never paraphrase it. Strict JSON only:
+MCQ_WIN_PROMPT = '''From this lecture window write 2 to 3 exam MCQs in ENGLISH ONLY (question and all four options in English medical terms, never Arabic script; only the quote stays Arabic) strictly from facts the lecturer states in it (no textbook additions, no invented facts). Each has exactly 4 options of the same anatomical category, exactly one correct, plausible distractors, no "all of the above"/"none of the above". "quote" = an EXACT contiguous snippet of the transcript (Arabic as written) that proves the correct answer; never paraphrase it. Strict JSON only:
 {"mcq": [{"q": str, "options": [str, str, str, str], "answer": 0, "why": str, "quote": str}]}   (answer = index 0-3 of the correct option)
 TRANSCRIPT WINDOW:
 '''
@@ -1489,6 +1489,7 @@ def mcq_gate(items, text):
             low = [o.lower() for o in opts]
             if len(set(low)) != 4 or any(not o for o in opts): raise ValueError("dup/empty option")
             if any(re.search(r"all of the above|none of the above", o, re.I) for o in opts): raise ValueError("all/none option")
+            if any(len(re.findall(r"[\u0600-\u06FF]", t)) > 2 for t in [q] + opts): raise ValueError("not English")
             right = low[a]
             if any(i != a and (low[i] in right or right in low[i]) for i in range(4)): raise ValueError("distractor contains answer")
             quote = str(x.get("quote", "")).strip()
@@ -1502,9 +1503,9 @@ def mcq_gate(items, text):
     if why_dropped: print("mcq-gate dropped:", why_dropped, flush=True)
     seen, out = set(), []
     for x in kept:   # drop near-duplicate stems
-        k = " ".join(sorted(_norm(x["q"])))
-        if k in seen: continue
-        seen.add(k); out.append(x)
+        qa, qb = _norm(x["q"]), set()
+        if any(len(qa & p) / max(len(qa | p), 1) >= 0.5 for p in seen): continue   # near-duplicate stem (fired rev63g: 'longest part' asked twice)
+        seen.add(frozenset(qa)); out.append(x)
     for i, x in enumerate(out):   # deterministic answer-letter balance: rotate options so the key is not skewed
         want = i % 4; opts = x["options"]; ans = opts[x["answer"]]
         others = [o for j, o in enumerate(opts) if j != x["answer"]]
@@ -1515,7 +1516,7 @@ def mcqs_windowed(text, state):
     items = []
     for n, b in enumerate(split_lines(text, WIN_WORDS * 2)):
         pp = MCQ_WIN_PROMPT + b
-        j = cached(state, "mwin3" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
+        j = cached(state, "mwin4" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
         items += [x for x in (j.get("mcq") or []) if isinstance(x, dict)]
     return mcq_gate(items, text)[:25]
 
@@ -1575,7 +1576,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         d = verify_questions(d, text)
         if os.environ.get("MCQ_HYBRID", "1") == "1":
-            d["mcq"] = cached(state, "qmcq3"+h, lambda: mcqs_windowed(text, state))
+            d["mcq"] = cached(state, "qmcq4"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
         return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
