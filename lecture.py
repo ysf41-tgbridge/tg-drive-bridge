@@ -800,6 +800,7 @@ def render_verbatim(text, title, meta):
 
 
 # ---------- figures (free-licensed images only: Wikimedia Commons) ----------
+FIGSRC = __import__("os").environ.get("FIGURE_SOURCE", "auto")   # auto = catalog first, live fallback; live = skip catalog; catalog = catalog only
 import urllib.request, urllib.parse, base64
 UA = {"User-Agent": "LectureBridge/1.0 (https://github.com/ysf41-tgbridge/tg-drive-bridge; private study tool) python-urllib"}   # Wikimedia throttles generic/bare agents; a contactable UA avoids hidden backoff
 OKLIC = re.compile(r"^(cc[ -]by|cc0|public domain|pd|attribution)", re.I)
@@ -1078,6 +1079,19 @@ def get_figure(state, query, alt=(), heading="", article=None):
         return to >= 1 or co >= 2 or (co >= 1 and bool(PLATE.search(x["title"] + " " + x.get("author", ""))))
     def go():   # deterministic only (Yusuf 20:36: no per-image AI vetting, fixed trusted sources, fast)
         print(f"fig topic '{heading}': article={article} q={query} alt={list(alt or [])}", flush=True)
+        if FIGSRC != "live":
+            try:
+                import catalog_select
+                cands = catalog_select.pick(heading or query, query, used=USED)
+                if cands:
+                    m0 = cands[0]
+                    print(f"fig '{heading or query}': CATALOG pick {m0['title']} (pre-vetted, skips visual gate)", flush=True)
+                    USED.add(m0["title"])
+                    if len(cands) > 1: m0["_alt"] = cands[1]
+                    return m0
+                print(f"fig '{heading or query}': catalog no-hit, live path", flush=True)
+            except Exception as e:
+                print("catalog select failed, live path:", str(e)[:80], file=sys.stderr)
         pool = _cheap_filters(_fig_pool(query, alt, article), query)
         for rx, titles in CURATED:
             if re.search(rx, heading or query, re.I):
@@ -1116,7 +1130,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"])   # only the main pick is consumed here; alt2 is marked USED only if the gate actually promotes it, so it can still serve its own topic
         if alt2: m["_alt"] = alt2
         return m
-    try: return cached(state, "fig40" + (heading or query) + "|" + query, go)
+    try: return cached(state, "fig41" + (heading or query) + "|" + query + "|" + FIGSRC, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):
@@ -1127,7 +1141,7 @@ def fig_html(f, why=""):
     if not f: return ""
     wy = f"<div class=cap style='color:#444;font-style:italic'>In the lecture: {E(why)}</div>" if why else ""
     return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(_cred_clean(html.unescape(f['caption'])))}</div>{wy}"
-            f"<div class=credit>{E(f['title'][5:])} | {E(_cred_clean(f['author']))} | {E(f['license'])} | commons.wikimedia.org</div></div>")
+            f"<div class=credit>{E(f['title'][5:])} | {E(_cred_clean(f['author']))} | {E(f['license'])} | {E(f.get('credit_src','commons.wikimedia.org'))}</div></div>")
 
 TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
 {"title":str,"topics":[{"heading":str,"query":str}]}
@@ -1164,7 +1178,7 @@ GATE_PROMPT = """You are the final reviewer for a medical-school lecture's figur
 Be strict: when unsure, genital=true or match=false. Fewer correct figures is better than any mismatched one."""
 
 def _final_gate(topics, figs, state):
-    pairs = [(i, t, f) for i, (t, f) in enumerate(zip(topics, figs), 1) if f]
+    pairs = [(i, t, f) for i, (t, f) in enumerate(zip(topics, figs), 1) if f and not f.get("from_catalog")]   # catalog figures were vetted at index time (human eyeball + license record): zero AI at runtime
     if not pairs: return figs
     flat = []   # (topic number, 0=main/1=alt, topic, image dict): both choices reviewed in the same batched gate
     for i, t, f in pairs:
