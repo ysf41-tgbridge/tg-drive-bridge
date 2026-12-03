@@ -41,6 +41,7 @@ def load_vocab():
         terms += [l.strip() for l in open(VOCAB_FILE, encoding="utf-8") if l.strip()]
     return terms[:40]
 
+import asr2
 class QuotaPause(Exception): pass
 
 def sh(*a, **k): return subprocess.run(a, check=True, capture_output=True, text=True, **k).stdout
@@ -584,7 +585,66 @@ def reconcile(state, text, seams):
     except Exception as e: print("recon skipped", str(e)[:100], file=sys.stderr); return text
     return out if 0.85 < len(out) / max(len(text), 1) < 1.15 else text
 
+T1_STYLE = "ده شرح دكتور مصري بالعامية: بص يا ولاد، ده الـ"
+def t1_terms(emitted_text, seed=(), k=30):
+    """per-lecture glossary (no fixed list): optional VOCAB_FILE/title seed + Latin terms already emitted at least twice (most frequent spelling)."""
+    import collections
+    c = collections.Counter(w for w in asr2.latin_terms(emitted_text) if len(w) >= 4 and len(w.split()) <= 4)
+    got = [w for w, n in c.most_common(60) if n >= 2][:k]
+    return list(dict.fromkeys([t for t in seed if t] + got))[:k]
+
+def t1_call(path, prompt, tries=4):
+    """one whisper-large-v3 request, language unset, temperature 0, raw verbose_json returned. Daily cap -> QuotaPause (caller pauses and resumes after the reset)."""
+    k = os.environ.get("GROQ_API_KEY")
+    if not k: raise RuntimeError("no groq key")
+    last = ""
+    for i in range(tries):
+        cmd = ["curl","-s","-D","/tmp/t1hdr.txt","--max-time","300","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
+               "-F","model=whisper-large-v3","-F","file=@"+path,"-F","response_format=verbose_json","-F","temperature=0","-F","timestamp_granularities[]=segment"]
+        if prompt: cmd += ["-F","prompt="+prompt]
+        body = subprocess.run(cmd, capture_output=True, text=True).stdout
+        try: j = json.loads(body)
+        except Exception: j = {"error": {"message": body[:200]}}
+        if j.get("segments") is not None: return j
+        last = str((j.get("error") or {}).get("message") or body[:200])
+        if "per day" in last.lower() or "audio seconds per day" in last.lower(): raise QuotaPause("groq whisper daily cap: " + last[:120])
+        time.sleep(min(15 * (i + 1), 60))
+    raise RuntimeError("t1 whisper failed: " + last[:150])
+
+def build_transcript_t1(src, out, state):
+    """T1 (ASR_T1=1, off by default): local VAD chunks of ~27 s cut in silences, zero overlap, whisper-large-v3 with language unset and a colloquial style line plus a
+    per-lecture glossary, deterministic timestamp merge, no text model touches the transcript. Raw per-chunk responses and a manifest go to OUT (lab artifact)."""
+    total = duration(src); spans = asr2.speech_spans(src, dur=total); chunks = asr2.plan_chunks(spans)
+    seed = [l.strip() for l in open(VOCAB_FILE, encoding="utf-8")] if VOCAB_FILE and os.path.exists(VOCAB_FILE) else []
+    results, prompts, emitted = [], [], ""
+    print(f"STAGE 2 transcribe 0/{len(chunks)}", flush=True)
+    for i, c in enumerate(chunks):
+        p = state / f"t1c{i:03d}.flac"
+        if not p.exists() or p.stat().st_size < 500:
+            tp = str(p) + ".part.flac"; sh("ffmpeg","-v","error","-y","-ss",str(c["start"]),"-t",str(c["end"]-c["start"]),"-i",src,"-ac","1","-ar","16000","-c:a","flac",tp); os.replace(tp, p)
+        prompt = asr2.build_prompt(t1_terms(emitted, seed), style=T1_STYLE).strip()
+        key = "t1v1" + hashlib.md5(open(p, "rb").read()).hexdigest() + hashlib.md5(prompt.encode()).hexdigest()
+        j = cached(state, key, lambda: t1_call(str(p), prompt))
+        segs = [{"start": s["start"], "end": s["end"], "text": asr2.echo_guard(s["text"], prompt, seed), "avg_logprob": s.get("avg_logprob"),
+                 "no_speech_prob": s.get("no_speech_prob"), "compression_ratio": s.get("compression_ratio")} for s in j["segments"]]
+        results.append({"start": c["start"], "segments": segs, "language": j.get("language")}); prompts.append(prompt)
+        emitted += " " + " ".join(s["text"] for s in segs)
+        print(f"chunk {i+1}/{len(chunks)} ok (whisper-large-v3/t1)", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
+        time.sleep(3)
+    merged = asr2.merge_chunks(results)
+    text = "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text']}" for s in merged if s["text"].strip())
+    try:
+        os.makedirs(out, exist_ok=True)
+        json.dump({"results": results, "prompts": prompts}, open(os.path.join(out, "t1_raw.json"), "w"), ensure_ascii=False)
+        flat = [dict(x, start=r["start"] + x["start"], end=r["start"] + x["end"]) for r in results for x in r["segments"] if x.get("avg_logprob") is not None]
+        json.dump({"manifest": asr2.manifest(src, chunks, {"model": "whisper-large-v3", "language": None, "style": "colloq", "glossary": "per-lecture"}, prompts),
+                   "coverage": asr2.coverage_report(merged, spans), "retry_flags": [list(map(str, f)) for f in asr2.flag_bad_segments(flat, spans)]},
+                  open(os.path.join(out, "t1_manifest.json"), "w"), ensure_ascii=False, indent=1)
+    except Exception as e: print("t1 artifacts failed", str(e)[:100], file=sys.stderr)
+    return text, total, ["whisper-large-v3/t1"]
+
 def build_transcript(src, out, state):
+    if (os.environ.get("ASR_T1") or "").strip() == "1": return build_transcript_t1(src, out, state)
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
     prev_text = ""; acc = ""
     from concurrent.futures import ThreadPoolExecutor
