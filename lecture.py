@@ -1385,6 +1385,10 @@ def _consolidate(chapters):
         c = byc[k]
         for sc in ch.get("sections") or []:
             for t in sc.get("subsections") or []:
+                if k != "female" and re.search(r"female|vagin|vestibul|clitor", (t.get("heading") or ""), re.I):   # rev63g: the model leaves female subsections under the male chapter; route by heading
+                    if "female" not in byc: byc["female"] = {"title": "Female Urethra", "subs": [], "idx": {}}; order.append("female")
+                    c = byc["female"]
+                else: c = byc[k]
                 hk = hkey(t.get("heading"))
                 if hk not in c["idx"]: c["idx"][hk] = {"heading": t.get("heading", ""), "bullets": [], "table": None, "callouts": []}; c["subs"].append(c["idx"][hk])
                 m = c["idx"][hk]
@@ -1562,10 +1566,10 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow7"+h, mk)
+        d = cached(state, "flow8"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow7audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow8audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
