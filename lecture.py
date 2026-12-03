@@ -1373,7 +1373,7 @@ def notes_windowed(text, state):
     for n, b in enumerate(blocks):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
-        j = cached(state, "nwin1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        j = cached(state, "nwin2" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
@@ -1465,7 +1465,7 @@ def mcqs_windowed(text, state):
     items = []
     for n, b in enumerate(split_lines(text, WIN_WORDS * 2)):
         pp = MCQ_WIN_PROMPT + b
-        j = cached(state, "mwin1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
+        j = cached(state, "mwin2" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
         items += [x for x in (j.get("mcq") or []) if isinstance(x, dict)]
     return mcq_gate(items, text)[:25]
 
@@ -1516,7 +1516,7 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow4"+h, mk)
+        d = cached(state, "flow5"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
         d = cached(state, "flow3audit"+h, lambda: audit_notes(d, text))
@@ -1525,7 +1525,7 @@ def main():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         d = verify_questions(d, text)
         if os.environ.get("MCQ_HYBRID", "1") == "1":
-            d["mcq"] = cached(state, "qmcq1"+h, lambda: mcqs_windowed(text, state))
+            d["mcq"] = cached(state, "qmcq2"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
         return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
