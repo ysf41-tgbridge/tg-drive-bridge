@@ -249,13 +249,14 @@ def merge_json(parts):
     if isinstance(out.get("short"), list): out["short"] = even(out["short"], 12)
     return out
 
-def repair_blocks(text, prompt, ratio=(0.8, 1.25), words=500):
+def repair_blocks(text, prompt, ratio=(0.85, 1.25), words=500):
     """text-only repair on Groq in <=700-word blocks; a block whose length drifts is kept as is"""
     out = []
     for b in split_lines(text, words):
         try:
             r = groq_chat(prompt + "\n\nTRANSCRIPT:\n" + b, max_out=3000)
-            out.append(r if ratio[0] < len(r) / max(len(b), 1) < ratio[1] else b)
+            wr = len(r.split()) / max(len(b.split()), 1)   # rev63 word-level guard: a repair that drops >15% of the words is rejected, original kept
+            out.append(r if (ratio[0] < len(r) / max(len(b), 1) < ratio[1] and wr >= 0.85) else b)
         except Exception as e: print("groq repair block failed", str(e)[:100], file=sys.stderr); out.append(b)
     return "\n".join(out)
 
@@ -457,7 +458,7 @@ Allowed fix classes, nothing else:
 Rules: 'find' must be an EXACT contiguous substring of the transcript and must NOT contain a [MM:SS] stamp. Never rephrase, never delete spoken fillers or repetitions, never translate. 'replace' must be close in length to 'find'. If nothing needs fixing, return {"edits": []}. Return ONLY the JSON object."""
 
 def reconcile(state, text, seams):
-    if not seams: return text
+    if not seams or os.environ.get("RECON_LLM", "0") != "1": return text   # rev63 (consultant q1/q2/q7): seams are merged locally (difflib: dedupe_seam, trim_restart, dedupe_global); the LLM patch step is opt-in only
     def go():
         lines = text.split("\n"); p0 = RECON_PROMPT.replace("{seams}", ", ".join(seams))
         idx = [i for i, ln in enumerate(lines) if any(ln.startswith(sm) for sm in seams)] or []
@@ -719,6 +720,8 @@ def render_notes(d, meta, embeds=None):
         for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
             if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
                 h += fig_html(e[1]); embs.remove(e)
+    if d.get("high_yield"):
+        h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>High-Yield Summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["high_yield"]) + "</ul>"
     if cheat:   # Flow-style final page: aggregates the callouts, zero new prose
         h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Important Notes</div>"
         for cls, label, it in cheat: h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
@@ -732,6 +735,7 @@ def render_questions(d, meta):
         h += "<ul>" + "".join(f"<li>{E(b)}</li>" for b in (x.get("answer_bullets") or [])) + "</ul>"
         if x.get("doctor_quote"):
             h += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin:2px 0 12px;background:#f4faf9;border-radius:6px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
+    h += render_mcqs(d.get("mcq") or [])
     return page(d["title"], h)
 
 # ---------- anti-hallucination gates (Flow consult) ----------
@@ -1337,6 +1341,147 @@ def validate_notes(d, transcript):
             probs.append(f"named part '{p}' has no topic heading of its own")
     return probs[:8]
 
+# ---------- rev63: windowed notes map + hybrid questions (consultant plan q8/q9, 13:30 steering via main) ----------
+WIN_WORDS = int(os.environ.get("WIN_WORDS") or 550)
+NOTES_WIN_PROMPT = NOTES_PROMPT.split("Output strict JSON only:")[0] + '''
+This is ONE WINDOW (part %d of %d, about 4 minutes) of a longer lecture. Write notes for THIS window only, at full depth: every spoken micro-fact in it, nothing from other windows, nothing from textbooks. If the window revisits a topic, write it once. Use strict medical JSON only:
+{"chapters": [{"title": str,
+   "sections": [{"pill_title": str,
+     "subsections": [{"heading": str,
+       "bullets": [{"text": str, "source_ts": "MM:SS"}],
+       "table": {"headers": [str], "rows": [[str]]} | null,
+       "callouts": [{"type": "mcq_point" | "important", "items": [str], "source_ts": "MM:SS"}]}]}]}],
+ "high_yield": [str]}
+Rules: chapter title = the subject (e.g. Male Urethra, Female Urethra); every named part gets its own subsection headed with exactly the part's name; high_yield = at most 3 one-line must-memorize facts that THIS window states (empty list if none); callouts only where the lecturer voiced an exam cue; keep English terms in English; plain text only, no markdown.'''
+MCQ_WIN_PROMPT = '''From this lecture window write 2 to 3 exam MCQs strictly from facts the lecturer states in it (no textbook additions, no invented facts). Each has exactly 4 options of the same anatomical category, exactly one correct, plausible distractors, no "all of the above"/"none of the above". "quote" = an EXACT contiguous snippet of the transcript (Arabic as written) that proves the correct answer; never paraphrase it. Strict JSON only:
+{"mcq": [{"q": str, "options": [str, str, str, str], "answer": 0, "why": str, "quote": str}]}   (answer = index 0-3 of the correct option)
+TRANSCRIPT WINDOW:
+'''
+def _wjson(prompt, tag, state, tries=2):
+    last = None
+    for i in range(tries):
+        try:
+            r = groq_chat(prompt, as_json=True, max_out=3500).strip()
+            if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
+            j = json.loads(r)
+            return j[0] if isinstance(j, list) and j else j
+        except Exception as e: last = e; time.sleep(6)
+    print("window json failed", tag, str(last)[:100], file=sys.stderr); return {}
+
+def notes_windowed(text, state):
+    blocks = split_lines(text, WIN_WORDS); parts = []
+    for n, b in enumerate(blocks):
+        print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
+        pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
+        j = cached(state, "nwin1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        if j and j.get("chapters"): parts.append(j)
+    if not parts: raise RuntimeError("windowed notes produced nothing")
+    chapters, hy = [], []
+    for p in parts:
+        hy += [x for x in (p.get("high_yield") or []) if isinstance(x, str) and x.strip()]
+        for ch in p.get("chapters") or []:
+            if not isinstance(ch, dict): continue
+            prev = chapters[-1] if chapters else None
+            if prev and (_norm(prev.get("title", "")) & _norm(ch.get("title", "")) or prev.get("title", "").strip().lower() == ch.get("title", "").strip().lower()):
+                prev["sections"] = (prev.get("sections") or []) + (ch.get("sections") or [])   # same subject continues across windows: one chapter, no LLM reduce
+            else: chapters.append({"title": ch.get("title", ""), "sections": list(ch.get("sections") or [])})
+    for i, ch in enumerate(chapters, 1): ch["number"] = f"{i:02d}"
+    seen, hy2 = set(), []
+    for x in hy:   # deterministic dedupe only
+        k = " ".join(sorted(_norm(x)))
+        if k and k not in seen: seen.add(k); hy2.append(x)
+    d = {"title": "Lecture Notes", "chapters": chapters, "high_yield": hy2[:14]}
+    return d
+
+def _notes_words(d):
+    n = 0
+    for ch in d.get("chapters") or []:
+        for s in ch.get("sections") or []:
+            for t in s.get("subsections") or []:
+                n += sum(len((b["text"] if isinstance(b, dict) else str(b)).split()) for b in (t.get("bullets") or []))
+                tb = t.get("table")
+                if tb: n += sum(len(str(c).split()) for r in (tb.get("rows") or []) for c in r)
+    return n
+
+def notes_guards(d, text, minutes):
+    """thickness + English-term recall; returns (ok, report)"""
+    words = _notes_words(d); need = int(minutes * float(os.environ.get("NOTES_WPM", 35)))
+    blob = json.dumps(d, ensure_ascii=False).lower()
+    terms = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{5,}", text)}
+    terms = {w for w in terms if w not in {"transcribe", "excerpt"}}
+    hit = sum(1 for w in terms if w in blob); rec = hit / max(len(terms), 1)
+    rep = f"notes words {words} (need >= {need}), term recall {hit}/{len(terms)} = {rec:.0%}"
+    print("notes guards:", rep, flush=True)
+    return words >= need and rec >= float(os.environ.get("TERM_RECALL", 0.75)), rep
+
+def _qscore(ttok_s, ttok, snip):
+    import difflib
+    st = _norm_ar(snip).split()
+    if not st: return 0.0
+    if " ".join(st) in ttok_s: return 1.0
+    n, best, sset = len(st), 0.0, set(st)
+    for i in range(0, max(1, len(ttok) - n + 1)):
+        win = ttok[i:i + n]
+        if len(sset & set(win)) / n < 0.6: continue
+        best = max(best, difflib.SequenceMatcher(None, st, win).ratio())
+        if best >= 0.98: break
+    return best
+
+def mcq_gate(items, text):
+    """Python MCQ gate: structure, uniqueness, verbatim quote, answer supported by the transcript"""
+    ttok = _norm_ar(text).split(); ttok_s = " ".join(ttok); tset = set(ttok)
+    kept, why_dropped = [], []
+    for x in items:
+        try:
+            q = str(x["q"]).strip(); opts = [str(o).strip() for o in x["options"]]; a = int(x["answer"])
+            if len(opts) != 4 or not 0 <= a <= 3 or not q: raise ValueError("shape")
+            low = [o.lower() for o in opts]
+            if len(set(low)) != 4 or any(not o for o in opts): raise ValueError("dup/empty option")
+            if any(re.search(r"all of the above|none of the above", o, re.I) for o in opts): raise ValueError("all/none option")
+            right = low[a]
+            if any(i != a and (low[i] in right or right in low[i]) for i in range(4)): raise ValueError("distractor contains answer")
+            quote = str(x.get("quote", "")).strip()
+            parts = [p for p in re.split(r"\s*(?:\.\.\.|…)\s*", quote) if p.strip()]
+            if not parts or any(_qscore(ttok_s, ttok, p) < 0.8 for p in parts): raise ValueError("quote not verbatim")
+            cw = [w for w in re.findall(r"[a-z]{4,}", right)]
+            tl = text.lower()
+            if cw and sum(1 for w in cw if w in tl) / len(cw) < 0.5: raise ValueError("answer terms absent from transcript")
+            kept.append({"q": q, "options": opts, "answer": a, "why": str(x.get("why", "")).strip(), "quote": quote})
+        except Exception as e: why_dropped.append((str(e), str(x.get("q", ""))[:50] if isinstance(x, dict) else "?"))
+    if why_dropped: print("mcq-gate dropped:", why_dropped, flush=True)
+    seen, out = set(), []
+    for x in kept:   # drop near-duplicate stems
+        k = " ".join(sorted(_norm(x["q"])))
+        if k in seen: continue
+        seen.add(k); out.append(x)
+    for i, x in enumerate(out):   # deterministic answer-letter balance: rotate options so the key is not skewed
+        want = i % 4; opts = x["options"]; ans = opts[x["answer"]]
+        others = [o for j, o in enumerate(opts) if j != x["answer"]]
+        x["options"] = others[:want] + [ans] + others[want:]; x["answer"] = want
+    return out
+
+def mcqs_windowed(text, state):
+    items = []
+    for n, b in enumerate(split_lines(text, WIN_WORDS * 2)):
+        pp = MCQ_WIN_PROMPT + b
+        j = cached(state, "mwin1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
+        items += [x for x in (j.get("mcq") or []) if isinstance(x, dict)]
+    return mcq_gate(items, text)[:25]
+
+def render_mcqs(mcqs):
+    if not mcqs: return ""
+    L = "ABCD"
+    h = "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Multiple Choice Questions</div>"
+    for i, x in enumerate(mcqs, 1):
+        h += f"<div class=q><span class=ts>MCQ{i}</span> <b>{E(x['q'])}</b></div><ul style='list-style:none;padding-left:6px'>" + "".join(f"<li>{L[k]}. {E(o)}</li>" for k, o in enumerate(x["options"])) + "</ul>"
+    h += "<div style='break-before:page'></div><div class=sec><b>&#10003;</b>MCQ Answer Key</div>"
+    for i, x in enumerate(mcqs, 1):
+        h += f"<div class=q><span class=ts>MCQ{i}</span> <b>{L[x['answer']]}. {E(x['options'][x['answer']])}</b></div>"
+        if x.get("why"): h += f"<ul><li>{E(x['why'])}</li></ul>"
+        h += "<div class=ar style='font-size:10pt;border-right:4px solid #0f766e;padding-right:8px;margin:2px 0 10px;background:#f4faf9'>كلام الدكتور: " + E(x["quote"]) + "</div>"
+    return h
+
+
 def stage(n, label): print(f"STAGE {n} {label}", flush=True)
 
 def main():
@@ -1362,13 +1507,25 @@ def main():
     h = hashlib.md5(text.encode()).hexdigest()
     stage(3, "organise")
     def get_notes():
-        d = cached(state, "flow3"+h, lambda: llm_json(NOTES_PROMPT, text))
+        def mk():
+            if os.environ.get("NOTES_WINDOWED", "1") == "1":
+                try:
+                    d0 = notes_windowed(text, state); ok, rep = notes_guards(d0, text, total / 60)
+                    if ok: return d0
+                    print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
+                except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
+            return llm_json(NOTES_PROMPT, text)
+        d = cached(state, "flow4"+h, mk)
+        d["title"] = title
         d = strip_unsupported_numbers(d, text)
         d = cached(state, "flow3audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
-        return verify_questions(d, text)
+        d = verify_questions(d, text)
+        if os.environ.get("MCQ_HYBRID", "1") == "1":
+            d["mcq"] = cached(state, "qmcq1"+h, lambda: mcqs_windowed(text, state))
+        return d
     def get_figplan():
         return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
