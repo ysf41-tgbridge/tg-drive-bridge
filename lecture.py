@@ -271,11 +271,42 @@ def openrouter_chat(prompt, as_json=False, max_out=2500, tries_models=4):
             except Exception as e: last = f"{m} {e}"; time.sleep(3)
     raise RuntimeError("openrouter text failed: " + str(last))
 
+GHM_MODELS = ["openai/gpt-4.1-mini", "openai/gpt-4.1", "meta/llama-3.3-70b-instruct"]
+def ghmodels_chat(prompt, as_json=False, max_out=2500):
+    """TEXT stages only. GitHub Models (free, no card): workflow GITHUB_TOKEN with models:read, enabled only when GHM=1 (workflow input ghm). Never used for audio."""
+    k = os.environ.get("GITHUB_MODELS_TOKEN")
+    if not k or (os.environ.get("GHM") or "").strip() != "1": raise RuntimeError("github models disabled")
+    last = None
+    for m in GHM_MODELS:
+        body = {"model": m, "messages": [{"role": "user", "content": prompt + ("\n\nReturn only a valid JSON object, no prose." if as_json else "")}], "temperature": 0, "max_tokens": max_out}
+        if as_json and m.startswith("openai/"): body["response_format"] = {"type": "json_object"}
+        for i in range(2):
+            req = urllib.request.Request("https://models.github.ai/inference/chat/completions", json.dumps(body).encode(),
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + k, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+            try:
+                j = json.loads(urllib.request.urlopen(req, timeout=180).read())
+                t = (j["choices"][0]["message"].get("content") or "").strip()
+                if as_json and t.startswith("```"): t = re.sub(r"^```(?:json)?|```$", "", t).strip()
+                if t: print(f"github models ok: {m}", flush=True); return t
+                last = f"{m} empty"; break
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:100]}"
+                if e.code == 413 or "tokens_limit_reached" in msg: break
+                if e.code == 429 and re.search(r"per.?day|daily|UserByModelByDay", msg, re.I): break
+                if e.code in (429, 502, 503): time.sleep(10 + 10 * i); continue
+                break
+            except Exception as e: last = f"{m} {e}"; time.sleep(3)
+    raise RuntimeError("github models text failed: " + str(last))
+
 def groq_chat(prompt, as_json=False, max_out=2500, first=None):
     """text provider chain: Groq models first; when Groq has no key or every model fails (quota), OpenRouter free models take over (if its key exists)."""
     try: return _groq_chat_impl(prompt, as_json, max_out, first)
     except TooBig: raise
     except Exception as e:
+        if (os.environ.get("GHM") or "").strip() == "1" and os.environ.get("GITHUB_MODELS_TOKEN"):
+            print("groq unavailable, github models takes over:", str(e)[:80], file=sys.stderr, flush=True)
+            try: return ghmodels_chat(prompt, as_json, max_out)
+            except Exception as e2: print("github models failed:", str(e2)[:120], file=sys.stderr, flush=True)
         if not os.environ.get("OPENROUTER_API_KEY"): raise
         print("groq unavailable, openrouter takes over:", str(e)[:80], file=sys.stderr, flush=True)
         return openrouter_chat(prompt, as_json, max_out)
