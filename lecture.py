@@ -1342,7 +1342,7 @@ def validate_notes(d, transcript):
     return probs[:8]
 
 # ---------- rev63: windowed notes map + hybrid questions (consultant plan q8/q9, 13:30 steering via main) ----------
-WIN_WORDS = int(os.environ.get("WIN_WORDS") or 550)
+WIN_WORDS = int(os.environ.get("WIN_WORDS") or 400)   # rev63b: 550 gave 957 notes words / 66% term recall on the fixture; smaller windows = denser notes
 NOTES_WIN_PROMPT = NOTES_PROMPT.split("Output strict JSON only:")[0] + '''
 This is ONE WINDOW (part %d of %d, about 4 minutes) of a longer lecture. Write notes for THIS window only, at full depth: every spoken micro-fact in it, nothing from other windows, nothing from textbooks. If the window revisits a topic, write it once. Use strict medical JSON only:
 {"chapters": [{"title": str,
@@ -1410,7 +1410,8 @@ def notes_guards(d, text, minutes):
     terms = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{5,}", text)}
     terms = {w for w in terms if w not in {"transcribe", "excerpt"}}
     hit = sum(1 for w in terms if w in blob); rec = hit / max(len(terms), 1)
-    rep = f"notes words {words} (need >= {need}), term recall {hit}/{len(terms)} = {rec:.0%}"
+    miss = sorted(w for w in terms if w not in blob)
+    rep = f"notes words {words} (need >= {need}), term recall {hit}/{len(terms)} = {rec:.0%}; missing: {miss[:40]}"
     print("notes guards:", rep, flush=True)
     return words >= need and rec >= float(os.environ.get("TERM_RECALL", 0.75)), rep
 
