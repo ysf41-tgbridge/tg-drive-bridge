@@ -22,6 +22,37 @@ def classify(orig, repl, glossary):
         return "term"
     return None
 
+
+# ---- evidence gate (Fable: model confidence is not calibrated; accept a term only on objective evidence) ----
+EVIDENCE = False        # off by default; the lab turns it on (repairlab EVIDENCE=1)
+PHON_MIN = 0.72
+_AR2LAT = {"ب":"b","ت":"t","ث":"t","ج":"g","ح":"","خ":"k","د":"d","ذ":"d","ر":"r","ز":"z","س":"s","ش":"s","ص":"s","ض":"d","ط":"t","ظ":"z","ع":"","غ":"g","ف":"f","ق":"k","ك":"k","ل":"l","م":"m","ن":"n","ه":"","ة":"t","و":"","ي":"","ى":"","ا":"","أ":"","إ":"","آ":"","ء":"","ئ":"","ؤ":""}
+def skeleton(s):
+    """consonant skeleton of an Arabic-script rendering or a Latin term, on a shared small alphabet (vowels, h, w, y dropped; c/q/k->k, j/g->g, p/b->b, v/f->f, x->ks, th/t->t, sh/s->s)."""
+    out = []
+    s = re.sub(r"(^|\s)[وفبك]?ال[ـ]?", r"\1", s)   # drop the Arabic definite article (and a clitic before it) so it does not become a spurious 'l'
+    for ch in s.lower():
+        if ch in _AR2LAT: out.append(_AR2LAT[ch]); continue
+        if "a" <= ch <= "z": out.append({"c":"k","q":"k","j":"g","p":"b","v":"f","x":"ks","h":"","w":"","y":"","a":"","e":"","i":"","o":"","u":""}.get(ch, ch))
+    t = "".join(out)
+    return re.sub(r"(.)\1+", r"\1", t)
+def _lev(a, b):
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        for j, y in enumerate(b, 1): cur[j] = min(prev[j-1] + (x != y), prev[j] + 1, cur[j-1] + 1)
+        prev = cur
+    return prev[-1]
+def phon_sim(orig, repl):
+    a, b = skeleton(orig), skeleton(repl)
+    if not a or not b: return 0.0
+    return 1.0 - _lev(a, b) / max(len(a), len(b))
+def evidence_ok(orig, repl, supports=()):
+    """objective evidence: close phonetic skeleton match (>= PHON_MIN), and when a second-engine hypothesis is supplied, the term must appear in it."""
+    if phon_sim(orig, repl) < PHON_MIN: return False, f"phonetic similarity {phon_sim(orig, repl):.2f} < {PHON_MIN}"
+    if supports and not any(repl.lower() in str(h).lower() for h in supports): return False, "second engine does not support the term"
+    return True, "ok"
+
 def validate_edit(edit, segments, glossary, full_text):
     """returns (ok, reason, kind)"""
     sid = edit.get("source_segment_id"); seg = segments.get(sid)
@@ -32,8 +63,12 @@ def validate_edit(edit, segments, glossary, full_text):
     if kind is None: return False, "edit type not allowed (reword/removal/not glossary)", None
     try: conf = float(edit.get("confidence", 0))
     except Exception: conf = 0.0
-    if conf < CONF_MIN: return False, f"confidence {conf:.2f} < {CONF_MIN}", kind
-    if kind == "term":
+    if EVIDENCE and kind == "term":
+        ok, why = evidence_ok(orig, repl, edit.get("supports") or ())
+        if not ok: return False, why, kind
+        if conf < 0.6: return False, f"confidence {conf:.2f} < 0.6", kind
+    elif conf < CONF_MIN: return False, f"confidence {conf:.2f} < {CONF_MIN}", kind
+    if kind == "term" and not EVIDENCE:
         low = full_text.lower(); term = repl.strip().lower()
         others = [g for g in glossary if g.lower() != term and g.lower() in seg.lower()]
         if low.count(term) < 1 and not others: return False, "no supporting context for glossary term", kind

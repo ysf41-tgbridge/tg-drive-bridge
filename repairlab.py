@@ -2,6 +2,7 @@
 """Lab-only: logged glossary-only repair (repair2) on the pinned T1 transcript. Needs Groq TEXT quota. Writes repair_log.json and repaired transcript to OUT."""
 import sys, os, re, json, pathlib
 import asr2, repair2, lecture
+repair2.EVIDENCE = os.environ.get('EVIDENCE', '1') == '1'   # lab default: evidence gate on
 sys.excepthook = lambda t, v, tb: (print("repairlab crashed:", repr(v)[:300], flush=True), sys.exit(0))
 out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 if os.environ.get("GHM") == "first":      # GitHub Models probe: raw status, headers and body head per variant, then stop
@@ -23,8 +24,8 @@ if os.environ.get("GHM") == "first":      # GitHub Models probe: raw status, hea
     sys.exit(0)
 text = open("lab_t1_transcript.txt", encoding="utf-8").read()
 state = pathlib.Path("tstate"); state.mkdir(exist_ok=True)
-seed = lecture.t1_title_seed(state, "Renal_8d. Anatomy of the urethra")
-gloss = list(dict.fromkeys(seed + lecture.t1_terms(text, k=30)))
+seed = lecture.t1_title_seed(state, os.environ.get("T1_TOPIC") or "male and female urethra anatomy")
+gloss = list(dict.fromkeys(seed))   # clean topic-only glossary: no self-seeded ASR terms
 print("glossary", len(gloss), gloss, flush=True)
 calls = {"n": 0, "bad": 0}
 def llm(p):

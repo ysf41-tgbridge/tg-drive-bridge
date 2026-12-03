@@ -86,3 +86,20 @@ class Notes(unittest.TestCase):
         self.assertEqual(out[0]["bullets"], [])
 
 if __name__ == "__main__": unittest.main(verbosity=1)
+
+def test_evidence_gate():
+    import repair2 as r
+    assert r.phon_sim("البلدر نيك", "bladder neck") >= r.PHON_MIN
+    assert r.phon_sim("البلدر نيك", "urinary bladder") < r.PHON_MIN
+    assert r.phon_sim("البرينيم", "brineal membrane") < r.PHON_MIN
+    ok, _ = r.evidence_ok("الفاس ديفرنس", "vas deferens"); assert ok
+    ok, why = r.evidence_ok("الفاس ديفرنس", "vas deferens", supports=["no term here"]); assert not ok
+    r.EVIDENCE = True
+    try:
+        segs = {"s1": "ده البلدر نيك مهم"}
+        e = {"source_segment_id": "s1", "original_span": "البلدر نيك", "replacement": "urinary bladder", "confidence": 0.99}
+        out, log = r.apply_edits(segs, [e], ["urinary bladder", "bladder neck"])
+        assert not log[0]["applied"] and out["s1"] == segs["s1"]
+        e["replacement"] = "bladder neck"; out, log = r.apply_edits(segs, [e], ["urinary bladder", "bladder neck"])
+        assert log[0]["applied"] and "bladder neck" in out["s1"]
+    finally: r.EVIDENCE = False
