@@ -4,6 +4,7 @@ import sys as _s
 _s.excepthook = lambda t,v,tb: (print("probe crashed:", repr(v)[:300], flush=True), _s.exit(0))
 import os, sys, json, time, subprocess, hashlib
 import asr2
+out_prefix = ""
 src, out = sys.argv[1], sys.argv[2]
 KEY = os.environ.get("GROQ_API_KEY", ""); os.makedirs(out, exist_ok=True)
 GLOSS = ["male urethra","female urethra","prostatic part","membranous part","spongy urethra","bulbous part","penile urethra","navicular fossa","ejaculatory duct","vas deferens","seminal vesicle","alkaline fluid","prostate gland","external urethral sphincter","internal urethral sphincter","bladder neck","perineal membrane","deep perineal pouch","corpus spongiosum","bulbourethral gland","pudendal nerve","urogenital diaphragm","verumontanum","prostatic utricle","urethral crest","external urethral meatus","vaginal vestibule","detrusor muscle","hypogastric plexus","inferior vesical artery"]
@@ -41,11 +42,12 @@ def call(path, lang, prompt):
             print("minute 429, wait", ra, msg[:120], flush=True); time.sleep(min(max(ra,10),90)); continue
         print("error", msg[:150], flush=True); time.sleep(10)
     raise Stop("failed after retries")
-ARMS = [("A_ar_gloss","ar",True),("B_auto_gloss",None,True),("C_auto_plain",None,False),("D_ar_plain","ar",False)]
+ARMS = [("E_auto_termsonly",None,"terms"),("F_auto_colloq",None,"colloq")]
+STYLES = {"terms": "", "colloq": "ده شرح دكتور مصري بالعامية: بص يا ولاد، ده الـ"}
 res = {}; summary = {}
 ref = None
 for arm, lang, usegl in ARMS:
-    prompt = asr2.build_prompt(GLOSS[:30]) if usegl else ""
+    prompt = asr2.build_prompt(GLOSS[:30], style=STYLES[usegl]).strip() if usegl else ""
     rs = []; log = []
     try:
         for i,c in enumerate(chunks):
