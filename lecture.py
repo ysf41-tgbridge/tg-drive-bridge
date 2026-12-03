@@ -305,7 +305,9 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
     best = None
     paused = False
     ex = exhausted(state)
-    if GEMINI_ASR not in ex:
+    if os.environ.get("ASR_FIRST", "").strip() == "whisper":   # rev63k: lab switch for Fable's acceptance-gate comparison (whisper first)
+        paused = True
+    elif GEMINI_ASR not in ex:
         try:
             res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s), lambda: {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)})   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
             w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))

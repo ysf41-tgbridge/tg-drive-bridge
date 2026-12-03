@@ -16,6 +16,8 @@ on:
         required: false
       overlap:
         required: false
+      engine:
+        required: false
   schedule:
     - cron: "17 8,11,14,20 * * *"   # resume paused transcriptions after the Gemini daily reset (08:00 UTC in winter)
 permissions:
@@ -81,6 +83,7 @@ jobs:
           NAME: ${{ github.event.client_payload.name }}
           KIND: ${{ github.event.client_payload.kind }}
           OVERLAP_S: ${{ github.event.inputs.overlap || github.event.client_payload.overlap }}
+          ASR_FIRST: ${{ github.event.inputs.engine }}
           IMAGES: ${{ github.event.client_payload.images }}
           RESUME: ${{ (github.event_name == 'schedule' || github.event.inputs.resume == '1') && '1' || '' }}
         run: |
