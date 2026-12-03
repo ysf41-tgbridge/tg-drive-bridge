@@ -227,7 +227,11 @@ def groq_chat(prompt, as_json=False, max_out=2500, first=None):
 def split_lines(text, words=700):
     blocks, cur, n = [], [], 0
     for ln in text.split("\n"):
-        w = len(ln.split())
+        ws = ln.split()
+        while len(ws) > 150:   # fired rev60: a dedicated-ASR chunk is one giant line; repair redacts what it can't hold, so cut long lines at word boundaries first
+            if cur: blocks.append("\n".join(cur)); cur, n = [], 0
+            blocks.append(" ".join(ws[:150])); ws = ws[150:]
+        ln = " ".join(ws); w = len(ws)
         if n + w > words and cur: blocks.append("\n".join(cur)); cur, n = [], 0
         cur.append(ln); n += w
     if cur: blocks.append("\n".join(cur))
@@ -277,6 +281,7 @@ GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lecture
 1. Restore English terms: Arabic-transliterated English medical terms go back to exact English spelling in place.
 2. Fix clipped or misheard terms using the glossary and the medical context.
 3. Keep Egyptian Arabic as spoken: do NOT convert to Modern Standard Arabic, do NOT translate English terms to Arabic. Keep Quran/hadith with diacritics.
+3a. NEVER replace a word with "..." or any placeholder and never drop an unclear word: when unsure, keep the word exactly as it appears in the input. (fired rev60: repair redacted uncertain terms with ellipses)
 4. Keep everything: no summary, no omitted repetitions, keep every [MM:SS] stamp and the order.
 5. Plain text only: no markdown, no bold, no asterisks, no headers.
 6. Output ONLY the repaired transcript."""
@@ -334,7 +339,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
                     except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
             return out
         try:
-            return cached(state, tag + "groqrep2", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})   # r2: repair prompt gained the no-markdown rule (never trust a cached value from an older prompt)
+            return cached(state, tag + "groqrep3", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})   # r2: repair prompt gained the no-markdown rule (never trust a cached value from an older prompt)
         except QuotaPause: paused = True
     if best is not None and best[0] >= min_w * 0.6: return best[1]
     if paused:
