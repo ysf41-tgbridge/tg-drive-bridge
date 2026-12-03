@@ -320,8 +320,8 @@ def clean(t):
     t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
     t = re.sub(r"(?im)^\s*(sure|certainly|okay|ok|here is|here's|here are|i hope|hope this|let me know|of course|absolutely)\b[^\n]*\n?", "", t)   # model chatter, anywhere in the chunk
     t = re.sub(r"(?m)^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n?", "", t)
-    t = re.sub(r"(?im)^[^\n]*(?:verbatim transcript|the user wants|plain text only|no markdown|no html entities|let's transcribe|step-by-step|check timestamps|all constraints|spoken fillers|carefully verified|transcribe this lecture)[^\n]*\n?", "", t)   # leaked model meta-reasoning / instruction echo (fired rev55: gemini audio leaked its task description mid-transcript)
-    t = re.sub(r"(?:[\u0621-\u064A]{1,2} ){3,}[\u0621-\u064A]{1,2}", lambda m: m.group(0).replace(" ", ""), t)   # collapse letter-spaced Arabic (fired rev55: opening prayer came out letter-by-letter)
+    t = re.sub(r"(?im)^[^\n\u0600-\u06FF]*(?:transcrib|verbatim|constraint|word-for-word|diacritic|tashkeel|transliteration|arabic script|latin letters|egyptian arabic|medical terms|plain text|no markdown|no html entities|let's|step-by-step|check timestamps|all constraints|spoken fillers|carefully verified|the user wants|quran verses|hadith)[^\n\u0600-\u06FF]*\n?", "", t)   # leaked model meta-reasoning / instruction echo (fired rev55+rev56: pure-English lines describing the transcription task/constraints; real content always mixes Arabic)
+    t = re.sub(r" ?(?:[\u0621-\u064A]{1,2} ){3,}[\u0621-\u064A]{1,2}", " ", t)   # drop letter-spaced Arabic outright (fired rev55: a replayed prayer came out letter-by-letter; gluing the letters merges separate words into unreadable mega-tokens, and the only observed case was a duplicate of content already present)
     return t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
 def shift(text, off):
@@ -346,18 +346,25 @@ def dedupe_seam(prev, cur):
     return cur
 
 def trim_restart(doc, cur):
-    """drop a long prefix of cur that duplicates the START of the accumulated document (fired rev55: a model chunk restarted from the lecture opening instead of continuing)"""
-    dw, cw = doc.split(), cur.split()
-    if len(dw) < 40 or len(cw) < 25: return cur
+    """drop the leading span of cur that replays content already in the accumulated document (fired rev55: a model chunk restarted from the lecture opening instead of continuing; rev56: the replay is not word-identical, so walk fuzzy matching blocks)"""
+    import difflib
+    ow = cur.split()
+    odw = doc.split()
+    if len(odw) < 40 or len(ow) < 25: return cur
+    dw = [" ".join(_norm_ar(w).split()) for w in odw]   # per-word normalized: indices stay 1:1 with the raw tokens
+    cw = [" ".join(_norm_ar(w).split()) for w in ow]
     head = cw[:12]
-    for j in range(0, min(len(dw) - 12, 80)):
-        if dw[j:j + 12] == head:
-            k = 0
-            while k < len(cw) and j + k < len(dw) and cw[k] == dw[j + k]: k += 1
-            if k >= 20:
-                print(f"restart-trim: dropped {k} re-transcribed opening words", flush=True)
-                return " ".join(cw[k:])
-            break
+    hit = -1
+    for j in range(0, min(len(dw) - 12, 300)):   # the opening can sit past leaked preface lines, so search the whole head region
+        if dw[j:j + 12] == head: hit = j; break
+    if hit < 0: return cur
+    cut = 0
+    for a, b, n in difflib.SequenceMatcher(None, dw, cw, autojunk=False).get_matching_blocks():
+        if b > cut + 25: break   # a long run of genuinely new content begins
+        if b <= cut and a < len(dw) * 0.6 and b + n > cut: cut = b + n   # extend only over blocks anchored in the doc's earlier body, never its tail (the real 8s overlap lives at the tail)
+    if cut >= 20:
+        print(f"restart-trim: dropped {cut} replayed opening words", flush=True)
+        return " ".join(ow[cut:])
     return cur
 
 def monotonic_stamps(text):
