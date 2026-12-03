@@ -4,6 +4,19 @@ import sys, os, re, json, pathlib
 import asr2, repair2, lecture
 sys.excepthook = lambda t, v, tb: (print("repairlab crashed:", repr(v)[:300], flush=True), sys.exit(0))
 out = sys.argv[2]; os.makedirs(out, exist_ok=True)
+if os.environ.get("GHM") == "first":      # GitHub Models probe: one tiny call per model, raw status + body head + rate-limit headers, then stop
+    import urllib.request, urllib.error
+    for m in lecture.GHM_MODELS:
+        body = {"model": m, "messages": [{"role": "user", "content": 'Reply with the JSON {"ok": true}'}], "temperature": 0, "max_tokens": 50}
+        req = urllib.request.Request("https://models.github.ai/inference/chat/completions", json.dumps(body).encode(),
+              {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("GITHUB_MODELS_TOKEN", ""), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+        try:
+            r = urllib.request.urlopen(req, timeout=60); b = r.read().decode()[:300]
+            print("GHMPROBE", m, r.status, b.replace("\n", " "), {k: v for k, v in r.headers.items() if "ratelimit" in k.lower() or k.lower() == "retry-after"}, flush=True)
+        except urllib.error.HTTPError as e:
+            print("GHMPROBE", m, e.code, e.read().decode()[:300].replace("\n", " "), {k: v for k, v in e.headers.items() if "ratelimit" in k.lower() or k.lower() == "retry-after"}, flush=True)
+        except Exception as e: print("GHMPROBE", m, "EXC", repr(e)[:200], flush=True)
+    sys.exit(0)
 text = open("lab_t1_transcript.txt", encoding="utf-8").read()
 state = pathlib.Path("tstate"); state.mkdir(exist_ok=True)
 seed = lecture.t1_title_seed(state, "Renal_8d. Anatomy of the urethra")
