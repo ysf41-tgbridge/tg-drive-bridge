@@ -397,7 +397,7 @@ async def main():
                 log("message not found via MTProto", it["msg_id"])
                 fails += 1
                 continue
-            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest") and job_completed(it["msg_id"]):
+            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest", "asrprobe") and job_completed(it["msg_id"]):
                 log("job already completed, skipping (idempotent re-delivery)", it["msg_id"])
                 continue
             name = (msg.file.name if msg.file and msg.file.name else None) or \
@@ -410,6 +410,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 shutil.copy2(path, os.path.join(out, name))
                 continue
+            if it.get("action") == "asrprobe":      # lab-only audio probe (Groq whisper only), no Telegram, no Drive
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "asrprobe.py", path, out], env=dict(os.environ)).returncode
+                log("asrprobe result", rc); fails += (rc != 0); continue
             if it.get("action") == "asrtest":      # lab-only API probe, no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "asrtest.py", path, out], env=dict(os.environ)).returncode
