@@ -713,11 +713,13 @@ def render_notes(d, meta, embeds=None):
                 tb = t.get("table")
                 if tb: h += "<table><tr>" + "".join(f"<th>{E(c0)}</th>" for c0 in (tb.get("headers") or tb.get("columns") or [])) + "</tr>" + "".join("<tr>" + "".join(f"<td>{E(c0)}</td>" for c0 in r) + "</tr>" for r in (tb.get("rows") or [])) + "</table>"
                 best = None
-                for e in list(embs):   # inline figure under the subsection it best illustrates (Flow pp. 2-3 style)
+                for e in list(embs):
+                    if _fig_sex_clash(e, ch.get("title", ""), t.get("heading", "")): continue   # inline figure under the subsection it best illustrates (Flow pp. 2-3 style)
                     ov = _dws(e[0].get("heading", "")) & _dws(t.get("heading", ""))
                     if ov and (not best or len(ov) > best[0]): best = (len(ov), e)
                 if best: h += fig_html(best[1][1]); embs.remove(best[1])
         for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
+            if _fig_sex_clash(e, ch.get("title", ""), ""): continue
             if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
                 h += fig_html(e[1]); embs.remove(e)
     if d.get("high_yield"):
@@ -1200,6 +1202,17 @@ def _cred_clean(s):
     s = re.sub(r"\.\s*(When using this image|See a full animation|This media file|You may select the license)[^.]*\.?", ".", s)
     return s.strip(" .") or s
 
+def _fig_sex_clash(e, chapter_title, sub_heading):
+    """rev63h: a figure of one sex never sits in the other sex's section (fired rev63h: NCI female plate under 'Male Urethra / Site')"""
+    f = e[1] or {}
+    ft = (f.get("title", "") + " " + f.get("caption", "")).lower()
+    fem_fig = bool(re.search(r"female|vagin|vestibul|uterus|ovar", ft))
+    male_fig = bool(re.search(r"\bmale\b|prostat|penis|penile|testis|scrot", ft)) and not fem_fig
+    sec = (chapter_title + " " + sub_heading).lower()
+    fem_sec = bool(re.search(r"female|vagin|vestibul", sec))
+    male_sec = bool(re.search(r"\bmale\b|prostat|penile|spongy|bulb", sec)) and not fem_sec
+    return (fem_fig and male_sec) or (male_fig and fem_sec)
+
 def fig_html(f, why=""):
     if not f: return ""
     wy = f"<div class=cap style='color:#444;font-style:italic'>In the lecture: {E(why)}</div>" if why else ""
@@ -1410,7 +1423,7 @@ def notes_windowed(text, state):
     for n, b in enumerate(blocks):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
-        j = cached(state, "nwin2" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        j = cached(state, "nwin3" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
@@ -1441,6 +1454,36 @@ def notes_windowed(text, state):
             idx = [int(i) for i in json.loads(r).get("pick", []) if 1 <= int(i) <= len(flat)]
             d["high_yield"] = [flat[i - 1] for i in dict.fromkeys(idx)][:14]
         except Exception as e: print("high-yield pick failed", str(e)[:100], file=sys.stderr)
+    try: d = glossary_restore(d, text, state)
+    except Exception as e: print("glossary restore failed", str(e)[:100], file=sys.stderr)
+    return d
+
+def glossary_restore(d, text, state):
+    """rev63h: real transcript terms missing from the notes are restored via an LLM pass over only the lines that carry them; a bullet is accepted only if it contains the term and the line says it"""
+    blob = json.dumps(d, ensure_ascii=False).lower()
+    terms = sorted({w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{5,}", text)} - {"transcribe", "excerpt"})
+    miss = [w for w in terms if w not in blob]
+    lines = text.splitlines(); items = []
+    for w in miss:
+        ls = [l.strip() for l in lines if w in l.lower()][:2]
+        if ls: items.append((w, ls))
+    if not items: return d
+    subs = [(t, ch) for ch in d.get("chapters") or [] for sc in ch.get("sections") or [] for t in sc.get("subsections") or []]
+    heads = [t.get("heading", "") for t, _ in subs]
+    lst = "\n".join(f"TERM {w}: " + " || ".join(ls) for w, ls in items)
+    pp = ("Lecture notes are missing the terms below. For EACH term that is a real anatomy/medical term the lecturer actually states, write ONE short English bullet using only what the quoted transcript line says, containing the exact term, and name the existing subsection it belongs to (copy one of the HEADINGS exactly). SKIP any term that is a speech-recognition garble, a non-medical word, or whose line says nothing usable. Never add facts that are not in the line. Return JSON {\"adds\": [{\"term\": str, \"heading\": str, \"bullet\": str}]}.\n\nHEADINGS:\n" + "\n".join(heads) + "\n\n" + lst)
+    j = cached(state, "gloss1" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, "gloss", state))
+    n = 0
+    for a in (j.get("adds") or []) if isinstance(j, dict) else []:
+        try:
+            term, hd, bl = str(a["term"]).lower(), str(a["heading"]).strip().lower(), str(a["bullet"]).strip()
+            if term not in bl.lower() or term not in {w for w, _ in items} or len(bl.split()) < 4: continue
+            tgt = next((t for t, _ in subs if t.get("heading", "").strip().lower() == hd), None)
+            if not tgt: continue
+            bl_ = tgt.setdefault("bullets", [])
+            bl_.append({"text": bl} if bl_ and isinstance(bl_[0], dict) else bl); n += 1
+        except Exception: continue
+    print(f"glossary restore: {n} bullets added for {len(items)} missing terms", flush=True)
     return d
 
 def _notes_words(d):
@@ -1498,6 +1541,15 @@ def mcq_gate(items, text):
             cw = [w for w in re.findall(r"[a-z]{4,}", right)]
             tl = text.lower()
             if cw and sum(1 for w in cw if w in tl) / len(cw) < 0.5: raise ValueError("answer terms absent from transcript")
+            GENq = {"which","what","following","according","lecture","lecturer","statement","correct","most","structure","part","described","identified","located","location","about","regarding","these","their","there","between","besides","artery","urethra","urethral","approximate","length","anatomical","region","stated","states"}
+            qn = _norm_ar(quote)
+            def _inq(w): return w in qn or w in quote.lower()
+            sw = [w for w in re.findall(r"[a-z]{4,}", q.lower()) if w not in GENq]
+            aw = [w for w in re.findall(r"[a-z]{4,}", right) if w not in GENq]
+            if aw and sum(1 for w in aw if _inq(w)) / len(aw) < 0.99: raise ValueError("answer not stated in quote")
+            if sw and sum(1 for w in sw if _inq(w)) / len(sw) < 0.5: raise ValueError("stem topic not in quote")
+            if not aw and not re.search(r"\d", right): raise ValueError("answer has no checkable term")
+            if re.search(r"\d", right) and not any(dg in re.sub(r"[\u0660-\u0669]", lambda m: str(ord(m.group())-0x660), quote) for dg in re.findall(r"\d+", right)): raise ValueError("number not in quote")
             kept.append({"q": q, "options": opts, "answer": a, "why": str(x.get("why", "")).strip(), "quote": quote})
         except Exception as e: why_dropped.append((str(e), str(x.get("q", ""))[:50] if isinstance(x, dict) else "?"))
     if why_dropped: print("mcq-gate dropped:", why_dropped, flush=True)
@@ -1516,7 +1568,7 @@ def mcqs_windowed(text, state):
     items = []
     for n, b in enumerate(split_lines(text, WIN_WORDS * 2)):
         pp = MCQ_WIN_PROMPT + b
-        j = cached(state, "mwin4" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
+        j = cached(state, "mwin5" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"mcq{n+1}", state))
         items += [x for x in (j.get("mcq") or []) if isinstance(x, dict)]
     return mcq_gate(items, text)[:25]
 
@@ -1567,16 +1619,16 @@ def main():
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
                 except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow8"+h, mk)
+        d = cached(state, "flow9"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow8audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow9audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
         d = verify_questions(d, text)
         if os.environ.get("MCQ_HYBRID", "1") == "1":
-            d["mcq"] = cached(state, "qmcq4"+h, lambda: mcqs_windowed(text, state))
+            d["mcq"] = cached(state, "qmcq5"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
         return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
