@@ -286,7 +286,7 @@ def transcribe_chunk(state, path, tag, prev_tail=""):
         if STRICT_PRIMARY and paused and m in CHAIN[STRONG:]:
             continue   # a strong engine hit its daily cap: skip weaker engines, wait for resume
         try:
-            res = cached(state, tag + m + ptext, lambda: {"engine": m, "text": call(m, parts, cfg)})
+            res = cached(state, tag + m + PROMPT + str(dur_s), lambda: {"engine": m, "text": call(m, parts, cfg)})   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
             w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
             if w >= min_w: return res
             print(f"chunk too short on {m}: {w} words < {min_w}; trying the next engine", file=sys.stderr, flush=True)
