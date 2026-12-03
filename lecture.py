@@ -621,7 +621,7 @@ def t1_terms(emitted_text, seed=(), k=30):
     """per-lecture glossary (no fixed list): optional VOCAB_FILE/title seed + Latin terms already emitted at least twice (most frequent spelling)."""
     import collections
     c = collections.Counter(w for w in asr2.latin_terms(emitted_text) if len(w) >= 4 and len(w.split()) <= 4)
-    got = [w for w, n in c.most_common(60) if n >= 4 and len(w.split()) >= 2][:k]   # stricter after lab 47134202819: single words and 2-3x ASR misspellings ("brineal membrane") fed back and cut term precision from 0.56 to 0.45
+    got = [] if (os.environ.get("T1_TOPIC") or "").strip() else [w for w, n in c.most_common(60) if n >= 4 and len(w.split()) >= 2][:k]   # stricter after lab 47134202819: single words and 2-3x ASR misspellings ("brineal membrane") fed back and cut term precision from 0.56 to 0.45
     return list(dict.fromkeys([t for t in seed if t] + got))[:k]
 
 def t1_title_seed(state, title, n=30):
@@ -1850,7 +1850,7 @@ def main():
     if a.transcript:   # reuse an existing transcript: rebuild notes/questions/pictures without any audio call
         text = open(a.transcript, encoding="utf-8").read(); total = duration(a.audio) if os.path.exists(a.audio) else 1440; engines = ["gemini native (earlier run)"]
     else:
-        os.environ["T1_TITLE"] = a.title or ""
+        os.environ["T1_TITLE"] = (os.environ.get("T1_TOPIC") or a.title or "").strip()   # clean topic string seeds the glossary; with T1_TOPIC set the transcript never feeds terms back (no self-seed)
         text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     wcount = len(text.split())
