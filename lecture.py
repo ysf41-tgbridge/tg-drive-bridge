@@ -1531,7 +1531,7 @@ def main():
         d = cached(state, "flow6"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow3audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow6audit"+h, lambda: audit_notes(d, text))
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
