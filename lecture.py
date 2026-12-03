@@ -590,8 +590,17 @@ def t1_terms(emitted_text, seed=(), k=30):
     """per-lecture glossary (no fixed list): optional VOCAB_FILE/title seed + Latin terms already emitted at least twice (most frequent spelling)."""
     import collections
     c = collections.Counter(w for w in asr2.latin_terms(emitted_text) if len(w) >= 4 and len(w.split()) <= 4)
-    got = [w for w, n in c.most_common(60) if n >= 2][:k]
+    got = [w for w, n in c.most_common(60) if n >= 4 and len(w.split()) >= 2][:k]   # stricter after lab 47134202819: single words and 2-3x ASR misspellings ("brineal membrane") fed back and cut term precision from 0.56 to 0.45
     return list(dict.fromkeys([t for t in seed if t] + got))[:k]
+
+def t1_title_seed(state, title, n=30):
+    """lecture-specific starter glossary from the TITLE/topic only (text model, never audio, no Flow/reference input). Cached; any failure returns []."""
+    if not title.strip(): return []
+    def go():
+        j = groq_chat('List up to %d English medical terms (standard textbook spelling, lowercase, 1-3 words each) likely to be spoken in an Egyptian-Arabic university lecture titled "%s". Return JSON {"terms": [str]}.' % (n, title.replace('"', "'")[:120]), as_json=True, max_out=600)
+        return [t.strip() for t in (j.get("terms") if isinstance(j, dict) else []) if isinstance(t, str) and 2 < len(t) < 40 and re.fullmatch(r"[A-Za-z][A-Za-z '\-]*", t.strip())][:n]
+    try: return cached(state, "t1seed1" + title, go) or []
+    except Exception as e: print("t1 title seed skipped", str(e)[:100], file=sys.stderr); return []
 
 def t1_call(path, prompt, tries=4):
     """one whisper-large-v3 request, language unset, temperature 0, raw verbose_json returned. Daily cap -> QuotaPause (caller pauses and resumes after the reset)."""
@@ -615,7 +624,8 @@ def build_transcript_t1(src, out, state):
     """T1 (ASR_T1=1, off by default): local VAD chunks of ~27 s cut in silences, zero overlap, whisper-large-v3 with language unset and a colloquial style line plus a
     per-lecture glossary, deterministic timestamp merge, no text model touches the transcript. Raw per-chunk responses and a manifest go to OUT (lab artifact)."""
     total = duration(src); spans = asr2.speech_spans(src, dur=total); chunks = asr2.plan_chunks(spans)
-    seed = [l.strip() for l in open(VOCAB_FILE, encoding="utf-8")] if VOCAB_FILE and os.path.exists(VOCAB_FILE) else []
+    seed = [l.strip() for l in open(VOCAB_FILE, encoding="utf-8")] if VOCAB_FILE and os.path.exists(VOCAB_FILE) else t1_title_seed(state, os.environ.get("T1_TITLE", ""))
+    print("t1 seed terms:", len(seed), flush=True)
     results, prompts, emitted = [], [], ""
     print(f"STAGE 2 transcribe 0/{len(chunks)}", flush=True)
     for i, c in enumerate(chunks):
@@ -1808,7 +1818,9 @@ def main():
     stage(1, "audio")
     if a.transcript:   # reuse an existing transcript: rebuild notes/questions/pictures without any audio call
         text = open(a.transcript, encoding="utf-8").read(); total = duration(a.audio) if os.path.exists(a.audio) else 1440; engines = ["gemini native (earlier run)"]
-    else: text, total, engines = build_transcript(a.audio, out, state)
+    else:
+        os.environ["T1_TITLE"] = a.title or ""
+        text, total, engines = build_transcript(a.audio, out, state)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     wcount = len(text.split())
     meta = f"Duration {int(total)//60}:{int(total)%60:02d} • {wcount} words"
