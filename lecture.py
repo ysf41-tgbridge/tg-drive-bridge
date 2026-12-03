@@ -320,6 +320,8 @@ def clean(t):
     t = re.sub(r"(?m)^\s*\[?(\d{1,2}:\d{2})\]?\s*", lambda m: "[" + m.group(1) + "] ", t)   # models sometimes drop the brackets on later stamps
     t = re.sub(r"(?im)^\s*(sure|certainly|okay|ok|here is|here's|here are|i hope|hope this|let me know|of course|absolutely)\b[^\n]*\n?", "", t)   # model chatter, anywhere in the chunk
     t = re.sub(r"(?m)^\s*(بالتأكيد|إليك|تفضل)[^\n]*\n?", "", t)
+    t = re.sub(r"(?im)^[^\n]*(?:verbatim transcript|the user wants|plain text only|no markdown|no html entities|let's transcribe|step-by-step|check timestamps|all constraints|spoken fillers|carefully verified|transcribe this lecture)[^\n]*\n?", "", t)   # leaked model meta-reasoning / instruction echo (fired rev55: gemini audio leaked its task description mid-transcript)
+    t = re.sub(r"(?:[\u0621-\u064A]{1,2} ){3,}[\u0621-\u064A]{1,2}", lambda m: m.group(0).replace(" ", ""), t)   # collapse letter-spaced Arabic (fired rev55: opening prayer came out letter-by-letter)
     return t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
 def shift(text, off):
@@ -341,6 +343,21 @@ def dedupe_seam(prev, cur):
     for n in range(min(len(tail), len(head)), 2, -1):
         if difflib.SequenceMatcher(None, tail[-n:], head[:n]).ratio() >= 0.8:
             return " ".join(cw[n:])
+    return cur
+
+def trim_restart(doc, cur):
+    """drop a long prefix of cur that duplicates the START of the accumulated document (fired rev55: a model chunk restarted from the lecture opening instead of continuing)"""
+    dw, cw = doc.split(), cur.split()
+    if len(dw) < 40 or len(cw) < 25: return cur
+    head = cw[:12]
+    for j in range(0, min(len(dw) - 12, 80)):
+        if dw[j:j + 12] == head:
+            k = 0
+            while k < len(cw) and j + k < len(dw) and cw[k] == dw[j + k]: k += 1
+            if k >= 20:
+                print(f"restart-trim: dropped {k} re-transcribed opening words", flush=True)
+                return " ".join(cw[k:])
+            break
     return cur
 
 def monotonic_stamps(text):
@@ -428,7 +445,7 @@ def reconcile(state, text, seams):
 
 def build_transcript(src, out, state):
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
-    prev_text = ""
+    prev_text = ""; acc = ""
     from concurrent.futures import ThreadPoolExecutor
     def _prep(i):
         s, e = chunks[i]; p = state / f"c{i:03d}.ogg"
@@ -446,6 +463,8 @@ def build_transcript(src, out, state):
         engines.add(r["engine"])
         cur = clean(r["text"]).strip()
         if prev_text: cur = dedupe_seam(prev_text, cur)
+        if acc: cur = trim_restart(acc, cur)
+        acc = (acc + " " + cur).strip()
         prev_text = cur
         parts.append(shift(cur, s_eff))
         print(f"chunk {i+1}/{len(chunks)} ok ({r['engine']})", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
@@ -1129,7 +1148,7 @@ def get_figure(state, query, alt=(), heading="", article=None):
         USED.add(m["title"])   # only the main pick is consumed here; alt2 is marked USED only if the gate actually promotes it, so it can still serve its own topic
         if alt2: m["_alt"] = alt2
         return m
-    try: return cached(state, "fig42" + (heading or query) + "|" + query + "|" + FIGSRC, go)
+    try: return cached(state, "fig43" + (heading or query) + "|" + query + "|" + FIGSRC, go)
     except Exception as e: print("figure failed", query, str(e)[:100], file=sys.stderr); return None
 
 def _cred_clean(s):

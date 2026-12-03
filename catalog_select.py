@@ -49,6 +49,13 @@ def _direct(con, qn):
     hits.sort(reverse=True)
     return [t for _, t in dict.fromkeys(hits)]
 
+INTERNAL_TERMS = {"bladder_trigone", "bladder_neck", "ureterovesical"}
+def _internal_ok(con, fid, q_external):
+    """a plate of the bladder interior never serves an external-orifice/vestibule topic (fired rev55: trigone schematic served 'Female Urethral Orifice and Vestibule')"""
+    if not q_external: return True
+    terms = {r[0] for r in con.execute("SELECT term_id FROM term_figure_map WHERE figure_id=?", (fid,))}
+    return not (terms & INTERNAL_TERMS)
+
 def _sex_ok(con, fid, q_female, q_male):
     """a figure's mapped systems must not cross the topic's sex: a male-organ plate never serves a female topic and vice versa."""
     systems = {r[0] for r in con.execute("SELECT DISTINCT t.system FROM term_figure_map m JOIN terms t ON t.id=m.term_id WHERE m.figure_id=?", (fid,))}
@@ -71,6 +78,7 @@ def _pick(heading, query, k, used):
     if not qn: return []
     q_female = any(w in qn for w in ("female", "vagina", "vaginal", "vestibule", "uterus"))
     q_male = (("male" in qn and "female" not in qn) or "prostat" in qn) and not q_female
+    q_external = any(w in qn for w in ("vestibule", "external", "meatus"))   # topic is about the EXTERNAL opening: internal-bladder plates (trigone, bladder neck, UVJ) never match it
     qw = {w for w in re.findall(r"[a-z]{4,}", qn)} - STOP
     con = _con()
     try:
@@ -104,6 +112,7 @@ def _pick(heading, query, k, used):
             title, fn, lic, author, credit, caption, page, source, tags = row
             if title in used: continue
             if not _sex_ok(con, fid, q_female, q_male): continue
+            if not _internal_ok(con, fid, q_external): continue
             if fid not in direct:
                 tw = set(re.findall(r"[a-z]{4,}", ((tags or "") + " " + (caption or "")).lower()))
                 if sc < 0.75 or len(qw & tw) < 2: continue   # FTS-only picks must be strong AND share real content words; a wrong figure is worse than none
