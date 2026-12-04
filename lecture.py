@@ -1485,6 +1485,21 @@ def fig_html(f, why=""):
     return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(_cred_clean(html.unescape(f['caption'])))}</div>{wy}"
             f"<div class=credit>{E(f['title'][5:])} | {E(_cred_clean(f['author']))} | {E(f['license'])} | {E(f.get('credit_src','commons.wikimedia.org'))}</div></div>")
 
+def short_caption(t, f):
+    """pictures PDF: ONE short plain line (<= 14 words) describing what the figure shows for this lecture topic; no source names. Falls back to the topic heading."""
+    head = str(t.get("heading") or "").strip()
+    try:
+        j = groq_chat('Write ONE short caption (max 14 words, plain English, no source or author names, no quotes) for a medical lecture figure. Topic heading: %s. Why it matters in the lecture: %s. Figure title: %s. Return JSON {"caption": str}.' % (head, str(t.get("why") or "")[:300], re.sub(r"\.(svg|png|jpg|jpeg)$", "", str(f.get("title", ""))[5:], flags=re.I)[:120]), as_json=True)
+        if isinstance(j, str): j = json.loads(re.sub(r"^```(?:json)?|```$", "", j.strip()).strip())
+        c = re.sub(r"\s+", " ", str((j or {}).get("caption") or "")).strip().strip('"')
+        if 3 <= len(c.split()) <= 18 and not re.search(r"gray|wikimedia|commons|cc[ -]by|public domain", c, re.I): return c
+    except Exception as e: print("short caption failed", str(e)[:80], file=sys.stderr)
+    return head
+
+def fig_html_short(f, cap):
+    if not f: return ""
+    return f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(cap)}</div></div>"
+
 TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
 {"title":str,"topics":[{"heading":str,"query":str}]}
 query rules: a short English Wikimedia-style search phrase for a labelled diagram of that subtopic; it MUST contain the specific anatomical/medical terms of the subtopic (e.g. 'nephron structure diagram', 'renal artery blood supply', 'juxtaglomerular apparatus'); never the bare word 'anatomy' alone."""
@@ -1586,7 +1601,7 @@ def render_pictures(d, figs):
         if not f or f["title"] in seen: continue
         seen.add(f["title"])
         f.pop("_alt", None)
-        n += 1; h += f"<div class=sec><b>{n:02d}</b>{E(t['heading'])}</div>" + fig_html(f, t.get('why', ''))
+        n += 1; h += f"<div class=sec><b>{n:02d}</b>{E(t['heading'])}</div>" + fig_html_short(f, short_caption(t, f))
     return page(d["title"], h), n
 
 FIGGEN = {"male","female","urethra","anatomy","anatomical","part","parts","section","overview","general","diagram","labeled","labelled","human","body","lecture"}
