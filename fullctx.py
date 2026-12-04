@@ -33,13 +33,25 @@ def debate():
     lines = base.split("\n"); body = "\n".join("%d|%s" % (i, TS.sub("", l)) for i, l in enumerate(lines))
     tp = lecture.gemini_json("Read this ASR transcript of a medical lecture. Return JSON {\"topic\":str,\"expert\":str} where expert is the specific specialist who would teach it (e.g. 'renal physiologist', 'clinical anatomist').", body, max_out=2000, think="low")
     expert = str(tp.get("expert", "medical educator"))[:60]; print("expert", expert, tp.get("topic"), flush=True)
-    prop = lecture.gemini_json("You are a " + expert + ". Propose fixes: English medical terms the ASR wrote in Arabic letters or garbled. Span copied EXACTLY from the line (1-3 words, Arabic letters only), exact standard English term, never add unsaid content. Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", body, max_out=30000, think="medium")
-    eds = [e for e in (prop.get("edits") or []) if isinstance(e, dict)]
+    eds = []
+    n = len(lines); seg = (n + 2) // 3
+    for a in range(0, n, seg):
+        sb = "\n".join("%d|%s" % (i, TS.sub("", lines[i])) for i in range(a, min(n, a + seg)))
+        try:
+            prop = lecture.gemini_json("You are a " + expert + ". Propose fixes: English medical terms the ASR wrote in Arabic letters or garbled, in these lines of a lecture transcript (line numbers are global). Span copied EXACTLY from the line (1-3 words, Arabic letters only), exact standard English term, never add unsaid content. Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", sb, max_out=12000, think="medium")
+            eds += [e for e in (prop.get("edits") or []) if isinstance(e, dict)]
+        except Exception as e: print("proposer seg failed", a, str(e)[:100], flush=True)
     items = []
     for k, e in enumerate(eds):
         try: i = int(e["line"]); items.append({"id": k, "line": i, "span": str(e["span"]), "english": str(e["english"]), "context": lines[i] if 0 <= i < len(lines) else ""})
         except Exception: pass
-    sk = lecture.gemini_json("You are a skeptical " + expert + " reviewing a junior's proposed term fixes. For EACH proposal check it against the context line and the lecture: is the span really an Arabic-letter rendering of that English term, is the term what the lecturer would say here, does it avoid inventing words not spoken? Be strict; reject doubtful ones. Return JSON {\"verdicts\":[{\"id\":int,\"keep\":bool,\"reason\":str}]}. Proposals:\n" + json.dumps(items, ensure_ascii=False), body, max_out=30000, think="medium")
+    verd = []
+    for b in range(0, len(items), 20):
+        try:
+            sk = lecture.gemini_json("You are a skeptical " + expert + " reviewing a junior's proposed term fixes. For EACH proposal check it against the context line and the lecture: is the span really an Arabic-letter rendering of that English term, is the term what the lecturer would say here, does it avoid inventing words not spoken? Be strict; reject doubtful ones. Return JSON {\"verdicts\":[{\"id\":int,\"keep\":bool,\"reason\":str}]}. Proposals:\n" + json.dumps(items[b:b+20], ensure_ascii=False), "(lecture topic: " + str(tp.get("topic")) + ")", max_out=8000, think="medium")
+            verd += sk.get("verdicts") or []
+        except Exception as e: print("skeptic batch failed", b, str(e)[:100], flush=True)
+    sk = {"verdicts": verd}
     keep = {int(v["id"]) for v in (sk.get("verdicts") or []) if isinstance(v, dict) and v.get("keep") is True and str(v.get("id", "")).lstrip("-").isdigit()}
     log = []
     for it in items:
@@ -51,8 +63,9 @@ def debate():
         if ok: lines[i] = lines[i].replace(span, en, 1)
     open(f"{out}/full_D.txt", "w", encoding="utf-8").write("\n".join(lines)); json.dump(log, open(f"{out}/fulllog_D.json", "w"), ensure_ascii=False)
     print("D proposed", len(log), "skeptic kept", sum(x["kept_by_skeptic"] for x in log), "applied", sum(x["applied"] for x in log), flush=True)
+os.environ.setdefault("ONLY_D", "1")
 try: debate()
 except Exception as e: print("debate arm failed", str(e)[:200], flush=True)
-for tag, hint in (("F", []), ("FV", vg)):
+for tag, hint in ((() if os.environ.get("ONLY_D") == "1" else (("F", []), ("FV", vg)))):
     try: run(tag, hint)
     except Exception as e: print("fullctx arm failed", tag, str(e)[:200], flush=True)
