@@ -2,6 +2,7 @@
 """Lab-only: Gemini text proofreading of Arabic spelling, id-keyed, with gates (round 5 plan). Input: pinned lab_v3final.txt (+ phrases). Gate per line: word count within +-15%, every Latin token kept, Arabic-only letter changes; else the original line is kept. Output ar_proof.txt + proof_log.json. No audio, no Telegram."""
 import sys, os, json, re
 import arfix, v3
+if os.environ.get('GEMINI_API_KEY_B'): os.environ['GEMINI_API_KEY'] = os.environ['GEMINI_API_KEY_B']   # extra AI Studio project (Yusuf 15:50 authorization), lab-only
 sys.excepthook = lambda t, x, tb: (print("proofl crashed:", repr(x)[:300], flush=True), sys.exit(0))
 out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 text = open("lab_v3b.txt", encoding="utf-8").read()
