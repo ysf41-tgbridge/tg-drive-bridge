@@ -58,7 +58,22 @@ def src_openi(q):
                     "url": "https://openi.nlm.nih.gov" + r["imgLarge"], "lic": "cc-" + r["ccLicense"], "svg": False, "p": 0.7})
     return out
 
-SOURCES = [("commons", src_commons), ("openverse", src_openverse), ("wellcome", src_wellcome)]   # Open-i times out from the runner IP: dropped
+def src_wikiart(q):
+    u = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"images","titles":q,"redirects":1,"gimlimit":40,"prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":900,"format":"json"})
+    d = json.loads(_get(u)); out = []
+    for p in (d.get("query", {}).get("pages", {}) or {}).values():
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName", {}).get("value", "")
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg", "image/png", "image/svg+xml"): continue
+        if not re.match(r"(cc[ -]by|cc0|public domain|pd|attribution)", lic, re.I) or re.search(r"\bnc\b|-nc", lic, re.I): continue
+        if re.search(r"logo|icon|ambox|flag|commons-|edit|symbol|stub|question", p["title"], re.I): continue
+        desc = re.sub(r"<[^>]+>", "", md.get("ImageDescription", {}).get("value", ""))
+        out.append({"src": "wikiart", "id": p["title"], "title": p["title"].replace("File:", ""), "text": html.unescape(desc)[:300], "url": ii["thumburl"], "lic": lic, "svg": ii["mime"] == "image/svg+xml", "p": 1.1})
+    return out
+
+def src_commons_cat(q):
+    return [dict(x, src="commonscat", p=1.1) for x in src_commons('incategory:"%s"' % q.replace(" ", "_"))]
+
+SOURCES = [("commons", src_commons), ("wikiart", src_wikiart), ("commonscat", src_commons_cat), ("openverse", src_openverse), ("wellcome", src_wellcome)]   # Open-i times out from the runner IP: dropped
 
 def search_topic(t, state, lv):
     STOPQ = {"and","of","the","in","a","an","to","for","with","on","by","its","overall","course","parts","part"}
@@ -72,7 +87,11 @@ def search_topic(t, state, lv):
         q = q.strip()
         if len(q) > 3 and q.lower() not in [x.lower() for x in qs]: qs.append(q)
     qs = qs[:5]
-    jobs = [(n, f, q) for qi, q in enumerate(qs) for n, f in SOURCES if n == "commons" or qi < 2]
+    jobs = [(n, f, q) for qi, q in enumerate(qs) for n, f in SOURCES if n == "commons" or (qi < 2 and n not in ("wikiart", "commonscat"))]
+    arts = [t.get("article")] if t.get("article") else []
+    arts += [" ".join(hw[-2:]).title(), " ".join(hw[-1:]).title()] if hw else []
+    for a in dict.fromkeys([x for x in arts if x]): jobs.append(("wikiart", src_wikiart, a))
+    for a in dict.fromkeys([x for x in arts[:2] if x]): jobs.append(("commonscat", src_commons_cat, a))
     def run(j):
         n, f, q = j
         key = "f2s|" + n + "|" + q
@@ -117,7 +136,7 @@ def fetch_img(c):
         except Exception as e: print("  fetch failed", c["src"], str(e)[:50], flush=True)
     return None
 
-GATE = """For each image I give the intended lecture topic. Return per image: explicit = true if it is a photograph or realistic picture of external genitalia (penis, glans, scrotum, vulva, anus) in any state; schematic plates, sagittal sections, internal organs and labelled diagrams are NOT explicit. medical = true only if it is a clear anatomical or medical DIAGRAM, plate or schematic (not a photograph of a body, a microscope picture, a pattern, a poster or infographic with logos or social icons, a logo, a map, an animal or an unrelated object). rel = 0, 1 or 2: 2 = shows the topic's main structure, 1 = related urinary/pelvic/reproductive anatomy that helps the topic, 0 = unrelated. credit = true if a source/author/institute credit or watermark text is visible at an edge. Return JSON only: {"verdicts":[{"i":1,"explicit":false,"medical":true,"rel":2,"credit":false}]}"""
+GATE = """For each image I give the intended lecture topic. Return per image: explicit = true if it is a photograph or realistic picture of external genitalia (penis, glans, scrotum, vulva, anus) in any state; schematic plates, sagittal sections, internal organs and labelled diagrams are NOT explicit. medical = true only if it is a clear anatomical or medical DIAGRAM, plate or schematic (not a photograph of a body, a microscope picture, a pattern, a poster or infographic with logos or social icons, a logo, a map, an animal or an unrelated object). rel = 0, 1 or 2: 2 = shows the topic's main structure, 1 = related urinary/pelvic/reproductive anatomy that helps the topic, 0 = unrelated. sexes = "male", "female", "both" (plate shows both male and female anatomy side by side or labels both) or "none" (sex-neutral organ, e.g. kidney or pelvic floor muscles). credit = true if a source/author/institute credit or watermark text is visible at an edge. Return JSON only: {"verdicts":[{"i":1,"explicit":false,"medical":true,"rel":2,"sexes":"male","credit":false}]}"""
 
 def gate_topic(t, imgs, lv):
     prompt = GATE + "\n\n" + "\n".join(f"Image {j}: topic = {t.get('heading','')}" for j in range(1, len(imgs) + 1))
@@ -140,11 +159,18 @@ def caption(t, f, lv):
     except Exception as e: print("  caption failed", str(e)[:60], flush=True)
     return " ".join(head.split()[:5]).title()
 
-VISION = {"ok": __import__("os").environ.get("FIGS2_VISION", "0") == "1"}   # Groq/Gemini vision quota is exhausted most days and its retries cost minutes: metadata gates are the default
+VISION = {"ok": __import__("os").environ.get("FIGS2_VISION", "0") == "1"}   # Groq/Gemini vision quota is exhausted most days and its retries cost minutes: first failed call turns it off for the run
 GENW = re.compile(r"penis|glans|scrot|testi|vulva|clitor|labia|foreskin|prepuce|circumcis|uncircumcis|phallus|erect|nude|naked|orifice|meatus|opening", re.I)
 CUE = re.compile(r"diagram|schem|section|sagittal|coronal|gray|plate|illustrat|labell?ed|anatomy of|svg|drawing|plan|cross", re.I)
 NONMED = re.compile(r"erotic|porn|boudoir|pin-?up|glamou?r|fetish|cosplay|selfie|dating|sculpture|painting|statue|logo|banner|cover|shutterstock|getty|alamy|watermark|poster|infographic|pattern|texture|cartoon", re.I)
 MEDSIG = re.compile(r"anatom|urethr|bladder|prostat|pelvi|perine|sphincter|urinar|ureter|kidney|renal|gray|lymph|vagin|uter|ovar|muscle|diaphragm|genit|reproduct|urogen|sagittal|coronal", re.I)
+
+FEMW = re.compile(r"female|vagin|uter|ovar|clitor|vulva|labia|womb|woman|women|both sexes|male and female|male & female|female and male|cervix|fallopian", re.I)
+MALEW = re.compile(r"\bmale\b|\bmen\b|prostat|penile|penis|testi|scrot|seminal|ejaculat|epididym|vas deferens|bulbourethral|spongy", re.I)
+def scope(t):
+    tx = " ".join([t.get("heading", "")] + list(t.get("queries") or []))
+    f, m = bool(FEMW.search(tx)), bool(MALEW.search(tx))
+    return "male" if m and not f else "female" if f and not m else "any"
 
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
@@ -153,6 +179,9 @@ def det_gate(x, t):
     if not (MEDSIG.search(txt) or x["src"] == "wellcome"): return False
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
+    sc = scope(t)
+    if sc == "male" and FEMW.search(txt): return False
+    if sc == "female" and MALEW.search(txt) and not re.search(r"female", txt, re.I): return False
     if x.get("_s", 0) < 2: return False   # needs real topic overlap
     return True
 
@@ -179,7 +208,9 @@ def pick_from(t, allimgs, lv):
         best = None
         for j, x in enumerate(imgs, 1):
             d = v.get(j) or {}
-            print(f"  gate {x['src']}:{x['title'][:45]} explicit={d.get('explicit')} medical={d.get('medical')} rel={d.get('rel')} credit={d.get('credit')}", flush=True)
+            print(f"  gate {x['src']}:{x['title'][:45]} explicit={d.get('explicit')} medical={d.get('medical')} rel={d.get('rel')} sexes={d.get('sexes')} credit={d.get('credit')}", flush=True)
+            sx = str(d.get("sexes") or "none").lower(); sc = scope(t)
+            if (sc == "male" and sx in ("female", "both")) or (sc == "female" and sx in ("male", "both")): print("    sex mismatch", sx, flush=True); continue
             if d.get("explicit") or not d.get("medical") or int(d.get("rel") or 0) < 1: continue
             if best is None or int(d.get("rel") or 0) > best[0]: best = (int(d.get("rel") or 0), x, d)
         if best: return best[1] | {"_credit": bool(best[2].get("credit"))}
