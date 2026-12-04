@@ -173,7 +173,7 @@ def scope(t):
 # plates the vision gate judged as female or both-sex (kept here so the metadata-only fallback does not re-pick them for single-sex topics)
 SEXDENY = {"male": re.compile(r"Anatomy of the lymphatic system|TE-Lymphatic system|Female and Male Urethra|Male and female urethra|Position of the urinary bladder 1|Anatomytool Male and female", re.I)}
 
-ALLDENY = re.compile(r"Muscles? of the (Pelvic Floor|Perineum)|Urinary system\.svg|Position of the urinary bladder", re.I)   # seen by eye: female-only pelvic floor plate; unlabeled numbered urinary schematic
+ALLDENY = re.compile(r"Pelvic-floor-of-human|Muscles? of the (Pelvic Floor|Perineum)|Urinary system\.svg|Position of the urinary bladder", re.I)   # seen by eye: female-only pelvic floor plate; unlabeled numbered urinary schematic
 
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
