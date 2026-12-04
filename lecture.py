@@ -968,7 +968,7 @@ def fix_notes_facts(d, text):
     """deterministic grounding fixes checked by hand against the B2 transcript (Renal_8d review)"""
     def f(t):
         t = re.sub(r"(Written Exam Question|Written exam question)\s*:", "Likely exam question:", t)
-        t = t.replace("pulled forward and upward", "raised upward").replace("retracted/pulled forward", "lifted").replace("Pulling/retracting the penis forward", "Raising the penis")
+        t = t.replace("pulled forward and upward", "raised upward").replace("retracted/raised upward","raised upward").replace("retracted/raised","raised").replace("lifted", "lifted").replace("Pulling/retracting the penis forward", "Raising the penis")
         return t
     d = _walk_str(d, f)
     ml = re.search(r"membranous[^\n]{0,40}0\.5", text) or re.search(r"0\.5[^\n]{0,60}membranous", text)
@@ -978,8 +978,8 @@ def fix_notes_facts(d, text):
                 hd = str(t.get("heading", "")).lower()
                 def fixlen(x, memb, pre):
                     if not isinstance(x, str): return x
-                    if memb: x = re.sub(r"0\.5\s*(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm", x)
-                    if pre: x = re.sub(r"0\.5\s*(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm (the textbook line says up to 1.5 cm; audio unclear)", x)
+                    if memb: x = re.sub(r"0\.5\s*(?:cm\s*)?(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm", x)
+                    if pre: x = re.sub(r"0\.5\s*(?:cm\s*)?(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm (the textbook line says up to 1.5 cm; audio unclear)", x)
                     return x
                 if "membranous" in hd or "pre-prostatic" in hd or "preprostatic" in hd:
                     memb = "membranous" in hd
