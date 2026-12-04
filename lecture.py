@@ -44,6 +44,13 @@ def load_vocab():
 import asr2
 class QuotaPause(Exception): pass
 
+def flag(env_name, key):
+    """rollback switch: a non-empty env value wins; else pipeline.json (repo file) decides. Missing file or key = off."""
+    v = (os.environ.get(env_name) or "").strip()
+    if v: return v == "1"
+    try: return bool(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipeline.json"))).get(key))
+    except Exception: return False
+
 def sh(*a, **k): return subprocess.run(a, check=True, capture_output=True, text=True, **k).stdout
 
 def duration(p): return float(sh("ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",p))
@@ -627,7 +634,7 @@ def t1_terms(emitted_text, seed=(), k=30):
 def t1_title_seed(state, title, n=30):
     """lecture-specific starter glossary from the TITLE/topic only (text model, never audio, no Flow/reference input). Cached; any failure returns []."""
     if not title.strip(): return []
-    mod = t1_module_glossary(title)
+    mod = t1_module_glossary(title) if os.environ.get("V3_NO_MODULE") != "1" else []
     if mod: return mod   # a clean module glossary file wins over the text-model guess (deterministic, no quota)
     def go():
         j = groq_chat('List up to %d English medical terms (standard textbook spelling, lowercase, 1-3 words each) likely to be spoken in an Egyptian-Arabic university lecture titled "%s". Return JSON {"terms": [str]}.' % (n, title.replace('"', "'")[:120]), as_json=True, max_out=600)
@@ -700,7 +707,7 @@ def build_transcript_t1(src, out, state):
     return text, total, ["whisper-large-v3/t1"]
 
 def build_transcript(src, out, state):
-    if (os.environ.get("ASR_T1") or "").strip() == "1": return build_transcript_t1(src, out, state)
+    if flag("ASR_T1", "t1"): return build_transcript_t1(src, out, state)
     total = duration(src); chunks = plan_chunks(src, total); parts, engines = [], set()
     prev_text = ""; acc = ""
     from concurrent.futures import ThreadPoolExecutor
@@ -1910,6 +1917,12 @@ def main():
     else:
         os.environ["T1_TITLE"] = (os.environ.get("T1_TOPIC") or a.title or "").strip()   # clean topic string seeds the glossary; with T1_TOPIC set the transcript never feeds terms back (no self-seed)
         text, total, engines = build_transcript(a.audio, out, state)
+    if not a.transcript and flag("ASR_V3", "v3"):   # audio-only restoration + consensus (v3.py); raw first-pass transcript is kept next to it for rollback/diff
+        (out / f"{name}.transcript.raw.txt").write_text(text, encoding="utf-8")
+        import v3
+        text, v3log = v3.improve(text, title, out, write_prior=flag("V3_PRIOR_WRITE", "v3_prior"))
+        try: json.dump(v3log, open(out / f"{name}.v3_log.json", "w"), ensure_ascii=False)
+        except Exception as e: print("v3 log failed", str(e)[:80], file=sys.stderr)
     (out / f"{name}.transcript.txt").write_text(text, encoding="utf-8")
     wcount = len(text.split())
     meta = f"Duration {int(total)//60}:{int(total)%60:02d} • {wcount} words"

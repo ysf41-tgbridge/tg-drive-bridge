@@ -22,6 +22,10 @@ on:
         required: false
       ghm:
         required: false
+      v3:
+        required: false
+      fresh:
+        required: false
       topic:
         required: false
   schedule:
@@ -101,6 +105,9 @@ jobs:
           OVERLAP_S: ${{ github.event.inputs.overlap || github.event.client_payload.overlap }}
           ASR_FIRST: ${{ github.event.inputs.engine }}
           ASR_T1: ${{ github.event.inputs.t1 }}
+          ASR_V3: ${{ github.event.inputs.v3 }}
+          NO_FIXTURE: ${{ github.event.inputs.fresh }}
+          V3_NO_MODULE: ${{ github.event.inputs.fresh }}
           GHM: ${{ github.event.inputs.ghm }}
           T1_TOPIC: ${{ github.event.inputs.topic }}
           GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -135,5 +142,5 @@ jobs:
         if: always() && steps.chk.outputs.skip != '1'
         run: |
           git config user.name bridge; git config user.email bridge@users.noreply.github.com
-          git add -A queue 2>/dev/null || true
+          git add -A queue priors 2>/dev/null || true
           git diff --cached --quiet || { git commit -qm "transcribe queue update"; git push -q; }
