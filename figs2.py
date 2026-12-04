@@ -58,7 +58,7 @@ def src_openi(q):
                     "url": "https://openi.nlm.nih.gov" + r["imgLarge"], "lic": "cc-" + r["ccLicense"], "svg": False, "p": 0.7})
     return out
 
-SOURCES = [("commons", src_commons), ("openverse", src_openverse), ("wellcome", src_wellcome), ("openi", src_openi)]
+SOURCES = [("commons", src_commons), ("openverse", src_openverse), ("wellcome", src_wellcome)]   # Open-i times out from the runner IP: dropped
 
 def search_topic(t, state, lv):
     STOPQ = {"and","of","the","in","a","an","to","for","with","on","by","its","overall","course","parts","part"}
@@ -116,7 +116,7 @@ def fetch_img(c):
         except Exception as e: print("  fetch failed", c["src"], str(e)[:50], flush=True)
     return None
 
-GATE = """For each image I give the intended lecture topic. Return per image: explicit = true ONLY if it plainly shows realistic external genitalia (photo or detailed realistic drawing of a penis, scrotum, vulva); schematic plates, sagittal sections, internal organs and labelled diagrams are NOT explicit. medical = true if it is a medical/anatomical/physiological illustration or figure (not a random photo, logo, map, animal or unrelated object). rel = 0, 1 or 2: 2 = shows the topic's main structure, 1 = related urinary/pelvic/reproductive anatomy that helps the topic, 0 = unrelated. credit = true if a source/author/institute credit or watermark text is visible at an edge. Return JSON only: {"verdicts":[{"i":1,"explicit":false,"medical":true,"rel":2,"credit":false}]}"""
+GATE = """For each image I give the intended lecture topic. Return per image: explicit = true if it is a photograph or realistic picture of external genitalia (penis, glans, scrotum, vulva, anus) in any state; schematic plates, sagittal sections, internal organs and labelled diagrams are NOT explicit. medical = true only if it is a clear anatomical or medical DIAGRAM, plate or schematic (not a photograph of a body, a microscope picture, a pattern, a poster or infographic with logos or social icons, a logo, a map, an animal or an unrelated object). rel = 0, 1 or 2: 2 = shows the topic's main structure, 1 = related urinary/pelvic/reproductive anatomy that helps the topic, 0 = unrelated. credit = true if a source/author/institute credit or watermark text is visible at an edge. Return JSON only: {"verdicts":[{"i":1,"explicit":false,"medical":true,"rel":2,"credit":false}]}"""
 
 def gate_topic(t, imgs, lv):
     prompt = GATE + "\n\n" + "\n".join(f"Image {j}: topic = {t.get('heading','')}" for j in range(1, len(imgs) + 1))
@@ -139,16 +139,23 @@ def caption(t, f, lv):
     except Exception as e: print("  caption failed", str(e)[:60], flush=True)
     return " ".join(head.split()[:5])
 
-def pick_for_topic(t, state, lv):
+def gate_retry(t, imgs, lv):
+    for k in range(3):
+        v = gate_topic(t, imgs, lv)
+        if v is not None: return v
+        time.sleep(20)
+    return None
+
+def prep_topic(t, state, lv):
     cands = search_topic(t, state, lv)[:6]
-    with ThreadPoolExecutor(6) as ex: allimgs = [i for i in ex.map(fetch_img, cands) if i]
+    with ThreadPoolExecutor(6) as ex: return [i for i in ex.map(fetch_img, cands) if i]
+
+def pick_from(t, allimgs, lv):
     for c0 in range(0, len(allimgs), 3):
         imgs = allimgs[c0:c0 + 3]
-        v = gate_topic(t, imgs, lv)
-        if v is None:   # no vision: only the best text-ranked image from a medical-source feed
-            x = imgs[0]
-            if x["src"] in ("commons", "wellcome", "openi"): return x
-            continue
+        v = gate_retry(t, imgs, lv)
+        time.sleep(3)
+        if v is None: continue   # never accept an image the gate could not judge
         best = None
         for j, x in enumerate(imgs, 1):
             d = v.get(j) or {}
@@ -159,14 +166,14 @@ def pick_for_topic(t, state, lv):
     return None
 
 def build(topics, state, lv):
-    """returns list aligned with topics: figure dict (with b64) or None"""
-    topics = [t for t in topics]
-    with ThreadPoolExecutor(4) as ex: figs = list(ex.map(lambda t: pick_for_topic(t, state, lv), topics))
+    """returns list aligned with topics: figure dict (with b64) or None. Search+download in parallel, vision gate one topic at a time (Groq vision rate limit)."""
+    with ThreadPoolExecutor(5) as ex: pre = list(ex.map(lambda t: prep_topic(t, state, lv), topics))
     out, used = [], set()
-    for t, f in zip(topics, figs):
-        if f and f["id"] not in used and f["title"] not in used:
-            used.add(f["id"]); used.add(f["title"]); lv.USED.add(f["id"]); out.append(f)
-        else: out.append(None)
+    for t, imgs in zip(topics, pre):
+        imgs = [x for x in imgs if x["id"] not in used and x["title"] not in used]
+        f = pick_from(t, imgs, lv) if imgs else None
+        if f: used.add(f["id"]); used.add(f["title"]); lv.USED.add(f["id"])
+        out.append(f)
     return out
 
 def render(d, figs, lv):
