@@ -457,6 +457,14 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "arfixlab.py", path, out], env=dict(os.environ)).returncode
                 log("arfixlab result", rc); fails += (rc != 0); continue
+            if it.get("action") == "fulllab":      # lab-only full-lecture self-hosted whisper (Egyptian fine-tune + stock large-v3), no keys, no Telegram
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "fulllab.py", path, out], env=dict(os.environ)).returncode
+                log("fulllab result", rc); fails += (rc != 0); continue
+            if it.get("action") == "gemlab2":      # lab-only Gemini transcribe, VAD-chunked at silences, no Telegram, no Drive
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "gemlab2.py", path, out], env=dict(os.environ)).returncode
+                log("gemlab2 result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
