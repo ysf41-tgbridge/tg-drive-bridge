@@ -952,8 +952,37 @@ def consolidate_chapters(d):
     return dict(d, chapters=out)
 
 FIGSEEN = set()
+RADAR_PROMPT = """From this lecture transcript (Egyptian Arabic mixed with English medical terms) extract the lecturer's own exam signals, in English, as strict JSON only:
+{"written":[str],"mcq":[str],"priority":[str],"excluded":[str]}
+written = facts he says will come as a WRITTEN or essay question (or 'اكتب' / 'اذكر' style asks). mcq = facts he says come as MCQ / 'هييجي في الامتحان' / 'نقطة مهمة جدا'. priority = ranking statements ('this matters more than that', e.g. lymphatic drainage over blood supply). excluded = topics he explicitly postpones, skips or says are outside this course ('هنشرحه في سمستر تاني', 'مش مهم', 'مش هندخل في تفاصيله').
+Rules: ONLY what the lecturer actually said in the transcript; never add textbook facts or invent; one short sentence per item (max 22 words); each item must name the specific structure or topic; omit a list if he gave none (empty list); max 6 items per list; keep English terms in English."""
+
+def exam_radar(text, state, h):
+    def mk():
+        d = llm_json(RADAR_PROMPT, text)
+        return d if isinstance(d, dict) else {}
+    d = cached(state, "radar1" + h, mk) or {}
+    tl = text.lower()
+    out = {}
+    for k in ("written", "mcq", "priority", "excluded"):
+        keep = []
+        for it in (d.get(k) or [])[:6]:
+            it = str(it).strip()
+            toks = {w for w in re.findall(r"[a-z]{4,}", it.lower())} - {"male","female","urethra","that","with","from","this","lecturer","exam","question","part","parts","which","will","about"}
+            if it and (len([w for w in toks if w in tl]) >= 1 or re.search(r"\d", it)): keep.append(it)
+        out[k] = keep
+    return out if any(out.values()) else {}
+
+def radar_html(r):
+    if not r: return ""
+    h = "<div class=sec><b>&#9733;</b>Exam Radar</div>"
+    lab = [("written", "WRITTEN EXAM", "imp"), ("mcq", "MCQ POINTS", "mcq"), ("priority", "EXAM PRIORITY", "imp"), ("excluded", "EXCLUDED BY LECTURER", "imp")]
+    for k, name, cls in lab:
+        if r.get(k): h += f"<div class='box {cls}'><h6>{name}</h6><ul>" + "".join(f"<li>{E(x)}</li>" for x in r[k]) + "</ul></div>"
+    return h
+
 def render_notes(d, meta, embeds=None, tail="", merged=False):
-    h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
+    h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>" + radar_html(d.get("radar"))
     cheat = []
     embs, _seenf = [], set()
     for e in (embeds or []):
@@ -1976,6 +2005,8 @@ def main():
         d = strip_unsupported_numbers(d, text)
         d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
+        try: d["radar"] = exam_radar(text, state, h)
+        except Exception as e: print("exam radar failed:", str(e)[:100], file=sys.stderr)
         return d
     def get_questions():
         d = cached(state, "qflow3"+h, lambda: llm_json(Q_PROMPT, text))
