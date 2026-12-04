@@ -25,13 +25,15 @@ else:
 from faster_whisper import WhisperModel
 wav = f"{out}/slice.wav"
 sh("ffmpeg", "-v", "error", "-y", "-ss", str(START), "-t", str(DUR), "-i", src, "-ac", "1", "-ar", "16000", wav)
+import numpy as np
+aud = np.frombuffer(subprocess.run(["ffmpeg","-v","error","-i",wav,"-f","f32le","-ac","1","-ar","16000","-"],capture_output=True,check=True).stdout, dtype=np.float32)
 m = WhisperModel(CT, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4); lap("load")
 PROMPT = "male urethra, female urethra, prostatic part, membranous part, ejaculatory duct, vas deferens, seminal vesicle, internal pudendal artery, inferior vesical artery, internal iliac lymph nodes, external urethral sphincter."
 for v in VARS:
     kw = dict(beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 300}, condition_on_previous_text=False, temperature=0)
     if v in ("ar", "arp"): kw["language"] = "ar"
     if v == "arp": kw["initial_prompt"] = PROMPT
-    ts = time.time(); segs, info = m.transcribe(wav, **kw); lines = []
+    ts = time.time(); segs, info = m.transcribe(aud, **kw); lines = []
     for s in segs:
         a = START + s.start; lines.append(f"[{int(a)//60:02d}:{int(a)%60:02d}] {s.text.strip()}")
     open(f"{out}/ct_{v}.txt", "w", encoding="utf-8").write("\n".join(lines))
