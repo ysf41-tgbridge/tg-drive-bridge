@@ -438,6 +438,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "lv3lab.py", path, out], env=dict(os.environ)).returncode
                 log("lv3lab result", rc); fails += (rc != 0); continue
+            if it.get("action") == "fullctx":      # lab-only whole-transcript Gemini repair edits
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "fullctx.py", path, out], env=dict(os.environ)).returncode
+                log("fullctx result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
