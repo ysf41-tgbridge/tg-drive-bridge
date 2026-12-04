@@ -4,7 +4,7 @@ import sys, os, json, re
 import arfix, v3
 sys.excepthook = lambda t, x, tb: (print("proofl crashed:", repr(x)[:300], flush=True), sys.exit(0))
 out = sys.argv[2]; os.makedirs(out, exist_ok=True)
-text = open("lab_v3final.txt", encoding="utf-8").read()
+text = open("lab_v3b.txt", encoding="utf-8").read()
 text, plog = arfix.apply_phrases(text, arfix.load_phrases())
 lines = text.split("\n"); TS = re.compile(r"^(\[\d+:\d+\])\s*(.*)$")
 LAT = re.compile(r"[A-Za-z][A-Za-z\-']*")
