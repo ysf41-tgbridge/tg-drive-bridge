@@ -100,6 +100,17 @@ def improve(text, title, out_dir, prior_dir="priors", write_prior=False):
         props = detector(t1) + fullctx(t1, gl) + debate(t1, topic)
         log["proposals"] = [list(p) for p in props]
         final = consensus(t1, props, log)
+        if lecture.flag("AR_FIX", "arfix"):   # Arabic letter repair: phrase library + two-proposer consensus proofread; replace-only, logged
+            try:
+                import arfix
+                ph = arfix.load_phrases()
+                final, plog = arfix.apply_phrases(final, ph)
+                props2 = arfix.proofread(final, groq, lambda s: gem("", s))
+                final, qlog = arfix.apply_consensus(final, props2)
+                log["arfix"] = {"phrases": plog, "consensus": qlog}
+                print("arfix: phrases", len(plog), "consensus", len(qlog), flush=True)
+            except Exception as e:
+                print("arfix failed, keeping text:", str(e)[:150], flush=True); log["arfix_error"] = str(e)[:200]
         print("v3: consensus edits", len(log["consensus_applied"]), "from", len(props), "proposals", flush=True)
         if write_prior:
             lat = collections.Counter(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}(?: [A-Za-z][A-Za-z\-]{3,}){0,2}", final))
