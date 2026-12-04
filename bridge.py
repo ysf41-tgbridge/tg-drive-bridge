@@ -469,6 +469,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "proofl.py", path, out], env=dict(os.environ)).returncode
                 log("proofl result", rc); fails += (rc != 0); continue
+            if it.get("action") == "gemlab3":      # lab-only Gemini transcribe with injected glossary, no Telegram, no Drive
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "gemlab3.py", path, out], env=dict(os.environ)).returncode
+                log("gemlab3 result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
