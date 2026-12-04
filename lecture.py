@@ -904,12 +904,12 @@ def dedupe_notes(d):
     return dict(d, sections=out)
 
 FIGSEEN = set()
-def render_notes(d, meta, embeds=None):
+def render_notes(d, meta, embeds=None, tail="", merged=False):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
     cheat = []
     embs, _seenf = [], set()
     for e in (embeds or []):
-        if e[1] and e[0].get("embed_in_notes") and e[1]["title"] not in _seenf:
+        if e[1] and (merged or e[0].get("embed_in_notes")) and e[1]["title"] not in _seenf:
             _seenf.add(e[1]["title"]); embs.append(e)
     for ch in d.get("chapters") or []:
         h += f"<div class=sec><b>{E(str(ch.get('number','')))}</b>{E(ch.get('title',''))}</div>"
@@ -932,20 +932,22 @@ def render_notes(d, meta, embeds=None):
                     if _fig_sex_clash(e, ch.get("title", ""), t.get("heading", "")): continue   # inline figure under the subsection it best illustrates (Flow pp. 2-3 style)
                     ov = _dws(e[0].get("heading", "")) & _dws(t.get("heading", ""))
                     if ov and (not best or len(ov) > best[0]): best = (len(ov), e)
-                if best: h += fig_html(best[1][1]); embs.remove(best[1])
+                if best: h += fig_html(best[1][1], best[1][0].get('why', '') if merged else ''); embs.remove(best[1])
         for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
             if _fig_sex_clash(e, ch.get("title", ""), ""): continue
             if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
-                h += fig_html(e[1]); embs.remove(e)
+                h += fig_html(e[1], e[0].get('why', '') if merged else ''); embs.remove(e)
+    for e in embs:   # merged mode: a figure that matched no heading still goes in, under its own topic title
+        if merged and not _fig_sex_clash(e, "", ""): h += f"<div class=sec><b>&#10070;</b>{E(e[0].get('heading',''))}</div>" + fig_html(e[1], e[0].get('why', ''))
     if d.get("high_yield"):
         h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>High-Yield Summary</div><ul>" + "".join(f"<li>{E(x)}</li>" for x in d["high_yield"]) + "</ul>"
     if cheat:   # Flow-style final page: aggregates the callouts, zero new prose
         h += "<div style='break-before:page'></div><div class=sec><b>&#9733;</b>Important Notes</div>"
         for cls, label, it in cheat: h += f"<div class='box {cls}'><h6>{label}</h6>{E(it)}</div>"
-    return page(d["title"], h)
+    return page(d["title"], h + tail)
 
-def render_questions(d, meta):
-    h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div><div class=sec><b>&#9733;</b>Important Exam Questions</div>"
+def render_questions(d, meta, body_only=False):
+    h = ("<div style='break-before:page'></div>" if body_only else f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>") + f"<div class=sec><b>&#9733;</b>Important Exam Questions</div>"
     for i, x in enumerate(d.get("questions") or [], 1):
         h += f"<div class=q><span class=ts>Q{i}</span> <b>{E(x['question'])}</b></div>"
         if x.get("answer_heading"): h += f"<div class=ans style='text-decoration:underline;margin:2px 0'>{E(x['answer_heading'])}</div>"
@@ -953,7 +955,7 @@ def render_questions(d, meta):
         if x.get("doctor_quote"):
             h += "<div class=ar style='font-size:10.5pt;border-right:4px solid #0f766e;padding-right:8px;margin:2px 0 12px;background:#f4faf9;border-radius:6px'>كلام الدكتور: " + E(x["doctor_quote"]) + "</div>"
     h += render_mcqs(d.get("mcq") or [])
-    return page(d["title"], h)
+    return h if body_only else page(d["title"], h)
 
 # ---------- anti-hallucination gates (Flow consult) ----------
 def _norm_ar(s):
@@ -1904,6 +1906,10 @@ def main():
     embeds = None
     if a.mode in ("notes", "images", "all") and not a.nofigs:
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
+    if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
+        plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
+        to_pdf(render_notes(get_notes(), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.pdf")
+        print("done merged"); return
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, embeds), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
