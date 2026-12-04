@@ -434,6 +434,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "arabspell.py", path, out], env=dict(os.environ)).returncode
                 log("arabspell result", rc); fails += (rc != 0); continue
+            if it.get("action") == "lv3lab":      # lab-only stock large-v3 faster-whisper timing/accuracy on the runner
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "lv3lab.py", path, out], env=dict(os.environ)).returncode
+                log("lv3lab result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
