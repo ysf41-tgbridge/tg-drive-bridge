@@ -8,7 +8,7 @@ text = open("lab_v3final.txt", encoding="utf-8").read()
 text, plog = arfix.apply_phrases(text, arfix.load_phrases())
 lines = text.split("\n"); TS = re.compile(r"^(\[\d+:\d+\])\s*(.*)$")
 LAT = re.compile(r"[A-Za-z][A-Za-z\-']*")
-P = ("Egyptian colloquial Arabic lecture transcript (ASR output, with English medical terms). Fix ONLY Arabic spelling: wrong or garbled letters in Arabic words, to the word the speaker evidently said (e.g. إزيكم, غزة, القدس, ده, إيه, اللي). Keep the Egyptian dialect, do NOT convert to formal Arabic, do NOT translate, do NOT add, drop, merge or reorder words, keep every English word exactly. Return a JSON array [{\"id\":int,\"text\":str}] with exactly the same ids, same count. Input lines (id|text):\n")
+P = ("Egyptian colloquial Arabic lecture transcript (ASR output, with English medical terms). Fix ONLY Arabic spelling: wrong or garbled letters in Arabic words, to the word the speaker evidently said (e.g. إزيكم, غزة, القدس, ده, إيه, اللي). Keep the Egyptian dialect, do NOT convert to formal Arabic, do NOT translate, do NOT add, drop, merge or reorder words, keep every English word exactly. Return a JSON object {\"lines\":[{\"id\":int,\"text\":str}]} with exactly the same ids, same count. Input lines (id|text):\n")
 res = {}; rej = 0; chg = 0; B = 15
 for b in range(0, len(lines), B):
     ids = [i for i in range(b, min(len(lines), b + B)) if TS.match(lines[i])]
