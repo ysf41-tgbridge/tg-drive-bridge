@@ -971,6 +971,9 @@ def exam_radar(text, state, h):
             toks = {w for w in re.findall(r"[a-z]{4,}", it.lower())} - {"male","female","urethra","that","with","from","this","lecturer","exam","question","part","parts","which","will","about"}
             if it and (len([w for w in toks if w in tl]) >= 1 or re.search(r"\d", it)): keep.append(it)
         out[k] = keep
+    if not re.search(r"أهم|اهم|priority|more important", text, re.I): out["priority"] = []   # no ranking cue said by lecturer
+    out["excluded"] = [x for x in out.get("excluded", []) if re.search(r"later|next|previous|not important|not covered|detail", x, re.I) and "navicular" not in x.lower()]
+    out["mcq"] = [x for x in out.get("mcq", []) if re.search(r"mcq|exam", x, re.I)] if re.search(r"MCQ|امتحان", text) else []
     return out if any(out.values()) else {}
 
 def radar_html(r):
