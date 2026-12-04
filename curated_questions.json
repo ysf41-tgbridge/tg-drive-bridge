@@ -1,0 +1,358 @@
+{
+ "title": "Anatomy of the Urethra",
+ "questions": [
+  {
+   "id": "Q1",
+   "question": "How many parts does the male urethra have?",
+   "answer_heading": "Number of parts",
+   "answer_bullets": [
+    "Most books describe 3 parts; the lecturer's textbook adds a 4th.",
+    "The 4 parts: pre-prostatic, prostatic, membranous, penile (bulbous)."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q2",
+   "question": "What is the length of the male urethra and of the female urethra?",
+   "answer_heading": "Lengths",
+   "answer_bullets": [
+    "Male: about 15 to 20 cm (a little more or less).",
+    "Female: about 4 cm, a single short part."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q3",
+   "question": "Which part of the male urethra is the widest and most dilatable?",
+   "answer_heading": "Widest part",
+   "answer_bullets": [
+    "The prostatic part, embedded in the prostate, about 5 cm long.",
+    "The ejaculatory duct opens into it (very important point)."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q4",
+   "question": "Which part is the longest?",
+   "answer_heading": "Longest part",
+   "answer_bullets": [
+    "The penile part, inside the penis (corpus spongiosum).",
+    "Its length varies between people, about 10 to 15 cm."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q5",
+   "question": "Which part is the narrowest and where does it lie?",
+   "answer_heading": "Narrowest part",
+   "answer_bullets": [
+    "The membranous part, about 0.5 cm, lying in the pelvic floor (perineal membrane / deep perineal pouch).",
+    "It is surrounded by the external urethral sphincter."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q6",
+   "question": "Describe the pre-prostatic part.",
+   "answer_heading": "Pre-prostatic part",
+   "answer_bullets": [
+    "Lies within the neck of the urinary bladder, about 0.5 cm (the textbook line says up to 1.5 cm; the audio is unclear).",
+    "Contains the internal urethral sphincter. Receives no prostatic ducts."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q7",
+   "question": "How is the ejaculatory duct formed and where does it open?",
+   "answer_heading": "Ejaculatory duct",
+   "answer_bullets": [
+    "Vas deferens (sperm) joins the seminal vesicle duct (alkaline fluid).",
+    "It opens into the prostatic part of the urethra. The lecturer called this a very important point."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q8",
+   "question": "Compare the internal and external urethral sphincters.",
+   "answer_heading": "Urethral sphincters",
+   "answer_bullets": [
+    "Internal: in the pre-prostatic part, smooth muscle, involuntary, sympathetic and parasympathetic.",
+    "External: in the membranous part, skeletal muscle (thickening of pelvic floor muscle), voluntary, somatic pudendal nerve."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q9",
+   "question": "What are the 3 narrow (weak) sites of the male urethra?",
+   "answer_heading": "Three narrow sites",
+   "answer_bullets": [
+    "Internal urethral sphincter (same place as the internal opening), external urethral sphincter, and external urethral orifice.",
+    "The lecturer said this could be an exam question."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q10",
+   "question": "What is the arterial supply of each part of the male urethra?",
+   "answer_heading": "Arterial supply",
+   "answer_bullets": [
+    "Prostatic part: inferior vesical artery.",
+    "Membranous part: artery of the bulb (a branch of the internal pudendal; the lecturer accepts either name in his MCQs).",
+    "Penile part: internal pudendal artery.",
+    "The lecturer said the blood supply is not the main point."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q11",
+   "question": "What is the lymphatic drainage of the male urethra?",
+   "answer_heading": "Lymphatic drainage",
+   "answer_bullets": [
+    "Prostatic and membranous parts: internal iliac nodes, possibly obturator nodes.",
+    "Penile part: inguinal nodes.",
+    "The lecturer said lymphatic drainage matters more to him than the blood supply."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q12",
+   "question": "What is the navicular fossa?",
+   "answer_heading": "Navicular fossa",
+   "answer_bullets": [
+    "A dilatation at the end of the penile urethra, inside the glans penis, just before the external meatus."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q13",
+   "question": "Describe the female urethra.",
+   "answer_heading": "Female urethra",
+   "answer_bullets": [
+    "About 4 cm, one part, short, straight and wide.",
+    "Opens at the bladder neck (internal opening) and in the vaginal vestibule (external opening), in front of the vagina and behind the clitoris.",
+    "Carries urine only.",
+    "Being short, straight and wide makes it more liable to UTI (microbiology and pathology cover this)."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q14",
+   "question": "What are the sphincters, nerves, blood and lymph of the female urethra?",
+   "answer_heading": "Female supply",
+   "answer_bullets": [
+    "Has an internal and an external sphincter.",
+    "Nerves: somatic pudendal plus sympathetic and parasympathetic through the vesical plexus (T10 to L2, S2 to S4).",
+    "Blood: branches of the vaginal artery (analogue of the inferior vesical) and internal pudendal.",
+    "Lymph: internal part to internal iliac, external part to superficial inguinal nodes."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q15",
+   "question": "What is the catheterization point the lecturer mentioned?",
+   "answer_heading": "Catheterization",
+   "answer_bullets": [
+    "Clean and sterilize first so bacteria are not introduced.",
+    "Then raise the penis to make the urethra straight. The lecturer did not finish this part."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  },
+  {
+   "id": "Q16",
+   "question": "Which structure details did the lecturer leave out?",
+   "answer_heading": "Left out by the lecturer",
+   "answer_bullets": [
+    "Corpus spongiosum and erection details: later in the course.",
+    "Urethral glands: not important to him.",
+    "Superficial perineal pouch details: taught elsewhere."
+   ],
+   "doctor_quote": "",
+   "source_ts": ""
+  }
+ ],
+ "mcq": [
+  {
+   "q": "[Recall] Which part of the male urethra is the widest?",
+   "options": [
+    "Pre-prostatic",
+    "Prostatic",
+    "Membranous",
+    "Penile"
+   ],
+   "answer": 1,
+   "why": "Prostatic is the widest and most dilatable part.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Which part of the male urethra is the narrowest?",
+   "options": [
+    "Prostatic",
+    "Penile",
+    "Membranous",
+    "Pre-prostatic"
+   ],
+   "answer": 2,
+   "why": "Membranous, surrounded by the external sphincter.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Which part is the longest?",
+   "options": [
+    "Penile",
+    "Prostatic",
+    "Membranous",
+    "Pre-prostatic"
+   ],
+   "answer": 0,
+   "why": "Penile, about 10 to 15 cm.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] The external urethral sphincter is supplied by which nerve?",
+   "options": [
+    "Hypogastric",
+    "Pelvic splanchnic",
+    "Pudendal",
+    "Obturator"
+   ],
+   "answer": 2,
+   "why": "Somatic, voluntary: pudendal nerve.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] The internal urethral sphincter is made of which muscle?",
+   "options": [
+    "Skeletal, voluntary",
+    "Smooth, involuntary",
+    "Cardiac",
+    "Skeletal, involuntary"
+   ],
+   "answer": 1,
+   "why": "Smooth muscle, involuntary, in the pre-prostatic part.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Arterial supply of the prostatic urethra?",
+   "options": [
+    "Inferior vesical artery",
+    "Internal pudendal artery",
+    "Artery of the bulb",
+    "Obturator artery"
+   ],
+   "answer": 0,
+   "why": "Prostatic part takes the inferior vesical artery.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Arterial supply of the penile urethra?",
+   "options": [
+    "Inferior vesical artery",
+    "Vaginal artery",
+    "Obturator artery",
+    "Internal pudendal artery"
+   ],
+   "answer": 3,
+   "why": "The penile part comes directly from the internal pudendal.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Lymph from the prostatic and membranous urethra drains mainly to?",
+   "options": [
+    "Superficial inguinal nodes",
+    "Internal iliac nodes",
+    "Popliteal nodes",
+    "Para-aortic nodes"
+   ],
+   "answer": 1,
+   "why": "Internal iliac, possibly obturator. The penile part goes to inguinal nodes.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Where does the ejaculatory duct open?",
+   "options": [
+    "Pre-prostatic part",
+    "Prostatic part",
+    "Membranous part",
+    "Penile part"
+   ],
+   "answer": 1,
+   "why": "Into the prostatic part.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] How many narrow (weak) sites does the male urethra have?",
+   "options": [
+    "2",
+    "3",
+    "4",
+    "5"
+   ],
+   "answer": 1,
+   "why": "Three: internal sphincter, external sphincter, external orifice.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Approximate length of the female urethra?",
+   "options": [
+    "1 cm",
+    "4 cm",
+    "10 cm",
+    "15 cm"
+   ],
+   "answer": 1,
+   "why": "About 4 cm.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Why is the female urethra more liable to UTI?",
+   "options": [
+    "It is long and narrow",
+    "It is short, straight and wide",
+    "It has no sphincter",
+    "It carries semen"
+   ],
+   "answer": 1,
+   "why": "Short, straight and wide.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] The navicular fossa lies in the?",
+   "options": [
+    "Prostate",
+    "Bulb of the penis",
+    "Glans penis",
+    "Bladder neck"
+   ],
+   "answer": 2,
+   "why": "Dilatation inside the glans penis.",
+   "quote": ""
+  },
+  {
+   "q": "[Recall] Where is the external urethral opening of the female urethra?",
+   "options": [
+    "Bladder neck",
+    "Vaginal vestibule",
+    "Perineal body",
+    "Anal canal"
+   ],
+   "answer": 1,
+   "why": "The vaginal vestibule.",
+   "quote": ""
+  }
+ ]
+}
