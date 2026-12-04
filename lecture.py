@@ -903,6 +903,47 @@ def dedupe_notes(d):
             t["callouts"] = [c for c in (t.get("callouts") or []) if not any(_sim(c["text"], x) >= 0.85 for x in seen) and not seen.append(c["text"])]
     return dict(d, sections=out)
 
+def consolidate_chapters(d):
+    """merged-PDF lab step: the whole-transcript notes repeat the same chapter several times; fold chapters of the same subject into one, merge same-named subsections, drop near-duplicate bullets/callouts and editor remarks about the transcript. No new content is added."""
+    def bt(b): return b["text"] if isinstance(b, dict) else b
+    def ckey(t):
+        t = (t or "").lower()
+        return "female" if "female" in t else ("male" if "male" in t else re.sub(r"[^a-z ]", "", t).strip())
+    def hkey(h): return re.sub(r"\b(part|urethra|the|of|and|supply)\b", "", re.sub(r"[^a-z ]", "", (h or "").lower())).strip()
+    chs, order = {}, []
+    for ch in d.get("chapters") or []:
+        k = ckey(ch.get("title", ""))
+        if k not in chs: chs[k] = {"title": ch.get("title", ""), "subs": {}, "sorder": []}; order.append(k)
+        g = chs[k]
+        for sec in ch.get("sections") or []:
+            for t in sec.get("subsections") or []:
+                hk = hkey(t.get("heading", "")) or "-"
+                if hk not in g["subs"]: g["subs"][hk] = {"heading": t.get("heading", ""), "bullets": [], "callouts": [], "table": None}; g["sorder"].append(hk)
+                m = g["subs"][hk]
+                if not m["table"] and t.get("table"): m["table"] = t["table"]
+                m["callouts"] += list(t.get("callouts") or [])
+                m["bullets"] += list(t.get("bullets") or [])
+    seen_b, seen_c, out = [], [], []
+    for n, k in enumerate(order, 1):
+        g = chs[k]; subs = []
+        for hk in g["sorder"]:
+            m = g["subs"][hk]; bl = []
+            for b in m["bullets"]:
+                x = bt(b)
+                if re.search(r"\btranscript\b", x, re.I): continue
+                if any(_sim(x, y) >= 0.8 for y in seen_b): continue
+                seen_b.append(x); bl.append(b)
+            cl = []
+            for c in m["callouts"]:
+                items = [i for i in (c.get("items") or ([c.get("text")] if c.get("text") else [])) if i]
+                keep = [i for i in items if not any(_sim(i, y) >= 0.8 for y in seen_c)]
+                for i in keep: seen_c.append(i)
+                if keep: cl.append(dict(c, items=keep, text=None))
+            tb = m["table"]
+            if bl or cl or tb: subs.append({"heading": m["heading"], "bullets": bl, "callouts": cl, "table": tb})
+        if subs: out.append({"number": f"{len(out)+1:02d}", "title": g["title"], "sections": [{"pill_title": "", "subsections": subs}]})
+    return dict(d, chapters=out)
+
 FIGSEEN = set()
 def render_notes(d, meta, embeds=None, tail="", merged=False):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>"
@@ -1908,7 +1949,7 @@ def main():
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
     if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
-        to_pdf(render_notes(get_notes(), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.pdf")
+        to_pdf(render_notes(consolidate_chapters(get_notes()), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.pdf")
         print("done merged"); return
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, embeds), out / f"{name}.notes.pdf")
