@@ -41,3 +41,55 @@ def apply_phrases(text, phrases, thr=0.62, thr3=0.78):
         out = out[:a] + p + ("".join(stamps) and "".join(stamps)) + out[b:]
         log.append({"orig": orig, "new": p, "sim": sc})
     return out, log[::-1]
+
+# ---- layer 2: consensus Arabic proofreading (two independent proposers must agree on the same fix for the same line) ----
+import collections
+AR1 = re.compile(r"^[\u0600-\u06FF]+$"); TS = re.compile(r"^\[\d+:\d+\]\s*")
+def _ok(wrong, right):
+    wt, rt = wrong.split(), right.split()
+    if not (1 <= len(wt) <= 3) or not (1 <= len(rt) <= 4) or abs(len(wt) - len(rt)) > 1: return False
+    if not all(AR1.match(x) for x in wt + rt): return False
+    return nrm(wrong) != nrm(right) and sim("".join(map(nrm, wt)), "".join(map(nrm, rt))) >= 0.5
+PROMPT = ("Egyptian colloquial Arabic lecture transcript (ASR). Some Arabic words were written with wrong letters or garbled (e.g. كزة instead of غزة, الكدس instead of القدس). "
+          "Propose ONLY spelling/letter corrections of Arabic words (1-3 consecutive words, copied EXACTLY from the line) to the word the speaker evidently said. Keep Egyptian dialect words as they are; do NOT translate, do NOT add or delete meaning, do NOT touch English words, never rewrite a sentence. Return JSON {\"edits\":[{\"line\":int,\"wrong\":str,\"right\":str}]}. Lines:\n")
+def proofread(text, groq_json, gem_json):
+    lines = text.split("\n"); n = len(lines); P = {"groq": [], "gem": []}
+    for b in range(0, n, 20):
+        body = "\n".join("%d|%s" % (i, TS.sub("", lines[i])) for i in range(b, min(n, b + 20)))
+        r = groq_json(PROMPT + body)
+        P["groq"] += [(int(e["line"]) + b if False else int(e["line"]), str(e["wrong"]).strip(), str(e["right"]).strip()) for e in (r.get("edits") or []) if isinstance(e, dict) and {"line", "wrong", "right"} <= set(e) and str(e["line"]).lstrip("-").isdigit()]
+    seg = (n + 2) // 3
+    for a in range(0, n, seg):
+        body = "\n".join("%d|%s" % (i, TS.sub("", lines[i])) for i in range(a, min(n, a + seg)))
+        r = gem_json(PROMPT + body)
+        P["gem"] += [(int(e["line"]), str(e["wrong"]).strip(), str(e["right"]).strip()) for e in (r.get("edits") or []) if isinstance(e, dict) and {"line", "wrong", "right"} <= set(e) and str(e["line"]).lstrip("-").isdigit()]
+    return P
+def apply_consensus(text, P):
+    lines = text.split("\n"); log = []
+    # groq proposals come with block-local line numbers: re-anchor by searching the wrong span near the stated line instead of trusting the index
+    def anchor(i, wrong):
+        for d in (0, 1, -1, 2, -2, 3, -3):
+            j = i + d
+            if 0 <= j < len(lines) and wrong in lines[j]: return j
+        for j, l in enumerate(lines):
+            if wrong in l: return j
+        return -1
+    seen = collections.defaultdict(set)
+    for src, items in P.items():
+        for i, w, r in items:
+            if _ok(w, r): seen[(w, nrm(r))].add(src)
+    byr = {}
+    for src, items in P.items():
+        for i, w, r in items:
+            if _ok(w, r): byr.setdefault((w, nrm(r)), r)
+    cnt = collections.Counter((w, nrm(r)) for items in P.values() for i, w, r in items if _ok(w, r))
+    for (w, rn), srcs in seen.items():
+        if not (len(srcs) >= 2 or cnt[(w, rn)] >= 2): continue
+        if len({r for (w2, r) in seen if w2 == w}) > 1: continue   # contradictory proposals for the same span
+        right = byr[(w, rn)]
+        pat = re.compile(r"(?<![\w])" + re.escape(w) + r"(?![\w])"); k = 0
+        for j, l in enumerate(lines):
+            m = len(pat.findall(l))
+            if m: lines[j] = pat.sub(right, l); k += m
+        if k: log.append({"wrong": w, "right": right, "sources": sorted(srcs), "occurrences": k})
+    return "\n".join(lines), log

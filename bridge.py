@@ -453,6 +453,10 @@ async def main():
                 try: upload(p, "LAB_driveprobe.txt", "text/plain"); log("driveprobe ok")
                 except Exception as e: log("driveprobe failed", str(e)[:200])
                 continue
+            if it.get("action") == "arfixlab":      # lab-only Arabic repair layers on the pinned v3 transcript
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "arfixlab.py", path, out], env=dict(os.environ)).returncode
+                log("arfixlab result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
