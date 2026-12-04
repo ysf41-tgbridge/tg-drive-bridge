@@ -129,3 +129,29 @@ smooth muscle
 skeletal muscle
 involuntary
 voluntary
+prostatic
+membranous
+penile
+bulbous
+spongy
+external
+internal
+pre-prostatic
+inguinal
+iliac
+vesical
+rectal
+pudendal
+inferior
+superior
+anterior
+posterior
+superficial
+deep
+male
+female
+analogue
+glans
+head of the penis
+skeleton
+skeletal
