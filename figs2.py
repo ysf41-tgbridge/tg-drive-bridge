@@ -170,6 +170,9 @@ def scope(t):
     f, m = bool(FEMW.search(tx)), bool(MALEW.search(tx))
     return "male" if m and not f else "female" if f and not m else "any"
 
+# plates the vision gate judged as female or both-sex (kept here so the metadata-only fallback does not re-pick them for single-sex topics)
+SEXDENY = {"male": re.compile(r"Anatomy of the lymphatic system|TE-Lymphatic system|Female and Male Urethra|Male and female urethra|Position of the urinary bladder 1|Anatomytool Male and female", re.I)}
+
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
     txt = x["title"] + " " + x["text"]
@@ -178,6 +181,7 @@ def det_gate(x, t):
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
     sc = scope(t)
+    if sc in SEXDENY and SEXDENY[sc].search(x["title"]): return False
     if sc in ("male", "female") and re.search(r"male and female|female and male|male & female|female & male|both sexes|\bmale/female|comparison|\bvs\b|versus", txt, re.I): return False
     if sc == "male" and FEMW.search(txt): return False
     if sc == "female" and MALEW.search(txt) and not re.search(r"female", txt, re.I): return False
