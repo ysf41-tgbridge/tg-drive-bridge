@@ -426,6 +426,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "ctlab.py", path, out], env=dict(os.environ)).returncode
                 log("ctlab result", rc); fails += (rc != 0); continue
+            if it.get("action") == "autogloss":      # lab-only automatic per-lecture glossary + restoration
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "autogloss.py", path, out], env=dict(os.environ)).returncode
+                log("autogloss result", rc); fails += (rc != 0); continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
