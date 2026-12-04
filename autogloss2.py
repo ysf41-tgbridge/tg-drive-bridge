@@ -7,7 +7,8 @@ out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 text = open("lab_t1_clean.txt", encoding="utf-8").read()
 plain = re.sub(r"^\[\d+:\d+\]\s*", "", text, flags=re.M)
 def llm(p):
-    r = lecture.groq_chat(p, as_json=True)
+    try: r = lecture.groq_chat(p, as_json=True)
+    except Exception: time.sleep(5); r = lecture.groq_chat(p, as_json=True)
     if isinstance(r, str):
         r = r.strip()
         if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
@@ -30,7 +31,7 @@ def variants_of(t):
 def wiki(batch):
     q = urllib.parse.urlencode({"action": "query", "titles": "|".join(batch), "redirects": 1, "format": "json"})
     d = get("https://en.wikipedia.org/w/api.php?" + q)
-    if not d: return {b: None for b in batch}
+    if not d or "query" not in d: return {b: False for b in batch}
     d = d["query"]; norm = {n["from"]: n["to"] for n in d.get("normalized", [])}; red = {r["from"]: r["to"] for r in d.get("redirects", [])}
     pages = {p["title"]: ("missing" not in p) for p in d["pages"].values()}
     res = {}
@@ -68,6 +69,11 @@ for f in FOC:
         r = llm("List up to 110 exact English medical terms in standard textbook spelling (lowercase unless proper noun) that a medical lecture on this topic could use: " + json.dumps(topic) + ". Focus: " + f + ". Only terms you are sure exist in standard textbooks; no explanations. Return JSON {\"terms\":[str]}.")
         terms += [x.strip().lower() for x in (r.get("terms") if isinstance(r, dict) else []) if isinstance(x, str) and 3 <= len(x) <= 45]
     except Exception as e: print("focus fail", str(e)[:100], flush=True)
+terms = list(dict.fromkeys(terms))
+try:
+    r = llm("These English terms were already listed for a lecture on " + json.dumps(topic.get("topic")) + ": " + "; ".join(terms[:300]) + ". List up to 150 MORE exact textbook terms a lecturer on this topic could say that are NOT in that list (include synonyms, Latin names and common adjectives). Return JSON {\"terms\":[str]}.")
+    terms += [x.strip().lower() for x in (r.get("terms") if isinstance(r, dict) else []) if isinstance(x, str) and 3 <= len(x) <= 45]
+except Exception as e: print("extra fail", str(e)[:100], flush=True)
 terms = list(dict.fromkeys(terms)); print("proposed", len(terms), flush=True)
 val = validate(terms)
 words = re.findall(r"[A-Za-z][A-Za-z\-]{3,}(?: [A-Za-z][A-Za-z\-]{3,}){0,2}", plain)
