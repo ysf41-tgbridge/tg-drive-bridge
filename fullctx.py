@@ -28,6 +28,31 @@ def run(tag, hint):
     open(f"{out}/full_{tag}.txt", "w", encoding="utf-8").write("\n".join(lines))
     json.dump(log, open(f"{out}/fulllog_{tag}.json", "w"), ensure_ascii=False)
     print(tag, "proposed", len(log), "applied", sum(x["applied"] for x in log), flush=True)
+def debate():
+    """Proposer (topic expert) -> Skeptic (must challenge each fix against context) -> Referee (Python applies only surviving, validated fixes)."""
+    lines = base.split("\n"); body = "\n".join("%d|%s" % (i, TS.sub("", l)) for i, l in enumerate(lines))
+    tp = lecture.gemini_json("Read this ASR transcript of a medical lecture. Return JSON {\"topic\":str,\"expert\":str} where expert is the specific specialist who would teach it (e.g. 'renal physiologist', 'clinical anatomist').", body, max_out=2000, think="low")
+    expert = str(tp.get("expert", "medical educator"))[:60]; print("expert", expert, tp.get("topic"), flush=True)
+    prop = lecture.gemini_json("You are a " + expert + ". Propose fixes: English medical terms the ASR wrote in Arabic letters or garbled. Span copied EXACTLY from the line (1-3 words, Arabic letters only), exact standard English term, never add unsaid content. Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", body, max_out=30000, think="medium")
+    eds = [e for e in (prop.get("edits") or []) if isinstance(e, dict)]
+    items = []
+    for k, e in enumerate(eds):
+        try: i = int(e["line"]); items.append({"id": k, "line": i, "span": str(e["span"]), "english": str(e["english"]), "context": lines[i] if 0 <= i < len(lines) else ""})
+        except Exception: pass
+    sk = lecture.gemini_json("You are a skeptical " + expert + " reviewing a junior's proposed term fixes. For EACH proposal check it against the context line and the lecture: is the span really an Arabic-letter rendering of that English term, is the term what the lecturer would say here, does it avoid inventing words not spoken? Be strict; reject doubtful ones. Return JSON {\"verdicts\":[{\"id\":int,\"keep\":bool,\"reason\":str}]}. Proposals:\n" + json.dumps(items, ensure_ascii=False), body, max_out=30000, think="medium")
+    keep = {int(v["id"]) for v in (sk.get("verdicts") or []) if isinstance(v, dict) and v.get("keep") is True and str(v.get("id", "")).lstrip("-").isdigit()}
+    log = []
+    for it in items:
+        i, span, en = it["line"], it["span"].strip(), it["english"].strip()
+        ok = it["id"] in keep and 0 <= i < len(lines) and span in lines[i]
+        toks = span.split()
+        if ok: ok = 1 <= len(toks) <= 3 and all(AR.match(t) for t in toks) and not any(t in restore.ARSTOP for t in toks) and bool(re.fullmatch(r"[A-Za-z][A-Za-z\-' ]{2,45}", en)) and len(en.split()) <= 4
+        log.append({"line": i, "span": span, "english": en, "kept_by_skeptic": it["id"] in keep, "applied": bool(ok)})
+        if ok: lines[i] = lines[i].replace(span, en, 1)
+    open(f"{out}/full_D.txt", "w", encoding="utf-8").write("\n".join(lines)); json.dump(log, open(f"{out}/fulllog_D.json", "w"), ensure_ascii=False)
+    print("D proposed", len(log), "skeptic kept", sum(x["kept_by_skeptic"] for x in log), "applied", sum(x["applied"] for x in log), flush=True)
+try: debate()
+except Exception as e: print("debate arm failed", str(e)[:200], flush=True)
 for tag, hint in (("F", []), ("FV", vg)):
     try: run(tag, hint)
     except Exception as e: print("fullctx arm failed", tag, str(e)[:200], flush=True)
