@@ -1984,7 +1984,10 @@ def main():
             d["mcq"] = cached(state, "qmcq5"+h, lambda: mcqs_windowed(text, state))
         return d
     def get_figplan():
-        return cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
+        pl = cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
+        if os.environ.get("EXTRA_TOPICS", "1") == "1" and os.path.exists("extra_topics.json"):   # lab: relaxed hand-written topics (no banned words), same gates
+            pl = dict(pl); pl["topics"] = list(pl.get("topics") or []) + json.load(open("extra_topics.json", encoding="utf-8"))
+        return pl
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
         from concurrent.futures import ThreadPoolExecutor
         jobs = [lambda: get_notes(),
