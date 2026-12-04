@@ -126,7 +126,7 @@ jobs:
           path: tstate
           key: tstate-${{ github.run_id }}
       - name: save converted model (ctlab)
-        if: always() && steps.chk.outputs.skip != '1' && hashFiles('ct2model/model.bin') != ''
+        if: always() && steps.chk.outputs.skip != '1'
         uses: actions/cache/save@v4
         with:
           path: ct2model
