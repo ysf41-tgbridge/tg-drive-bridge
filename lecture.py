@@ -1496,8 +1496,26 @@ def short_caption(t, f):
     except Exception as e: print("short caption failed", str(e)[:80], file=sys.stderr)
     return head
 
+def strip_credit(f):
+    """pictures PDF: no source/credit names anywhere. Ask vision whether a credit/watermark line sits at an image edge and crop that edge (max 12%). Fail-open: unchanged on any error."""
+    try:
+        import io
+        from PIL import Image
+        raw = groq_vision('Does this image contain a copyright, source, author or institute credit line (e.g. a vertical or horizontal watermark text such as an organisation name) near one of its edges? Ignore anatomical labels. Return JSON only: {"credit": bool, "side": "left"|"right"|"top"|"bottom"|"none", "fraction": number between 0.02 and 0.12 = share of the image to cut off at that side}', [_shrink(f["b64"], f["mime"])])
+        j = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
+        side = j.get("side"); fr = min(0.12, max(0.02, float(j.get("fraction") or 0.06)))
+        if not j.get("credit") or side not in ("left", "right", "top", "bottom"): return f
+        im = Image.open(io.BytesIO(base64.b64decode(f["b64"]))).convert("RGB"); w, h = im.size
+        box = {"left": (int(w*fr), 0, w, h), "right": (0, 0, w-int(w*fr), h), "top": (0, int(h*fr), w, h), "bottom": (0, 0, w, h-int(h*fr))}[side]
+        buf = io.BytesIO(); im.crop(box).save(buf, "PNG")
+        g = dict(f); g["b64"] = base64.b64encode(buf.getvalue()).decode(); g["mime"] = "image/png"
+        print("credit strip cropped", side, fr, f.get("title"), flush=True); return g
+    except Exception as e:
+        print("credit strip skipped", str(e)[:80], file=sys.stderr); return f
+
 def fig_html_short(f, cap):
     if not f: return ""
+    f = strip_credit(f)
     return f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(cap)}</div></div>"
 
 TOPIC_PROMPT = """A medical-school lecture is called __NAME__. List 6-10 specific subtopics this lecture would cover, in teaching order, as JSON only:
