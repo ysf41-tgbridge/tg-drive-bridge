@@ -397,7 +397,7 @@ async def main():
                 log("message not found via MTProto", it["msg_id"])
                 fails += 1
                 continue
-            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest", "asrprobe", "asrfull", "repairlab", "gemlab", "ctlab", "restorelab") and job_completed(it["msg_id"]):
+            if it.get("action") not in ("lab", "fetch", "transcribe", "asrtest", "asrprobe", "asrfull", "repairlab", "gemlab", "ctlab", "restorelab", "steplab") and job_completed(it["msg_id"]):
                 log("job already completed, skipping (idempotent re-delivery)", it["msg_id"])
                 continue
             name = (msg.file.name if msg.file and msg.file.name else None) or \
@@ -430,6 +430,10 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
                 log("restorelab result", rc); fails += (rc != 0); continue
+            if it.get("action") == "steplab":      # lab-only three-slice Groq whisper arms, no Telegram, no Drive
+                out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
+                rc = subprocess.run([sys.executable, "steplab.py", path, out], env=dict(os.environ)).returncode
+                log("steplab result", rc); fails += (rc != 0); continue
             if it.get("action") == "repairlab":      # lab-only glossary repair on the pinned T1 transcript
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "repairlab.py", path, out], env=dict(os.environ)).returncode
