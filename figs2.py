@@ -149,7 +149,7 @@ MEDSIG = re.compile(r"anatom|urethr|bladder|prostat|pelvi|perine|sphincter|urina
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
     txt = x["title"] + " " + x["text"]
-    if NONMED.search(txt): return False
+    if NONMED.search(txt) or BAD.search(txt) or re.search(r"histolog|adenocarcin|dissertation|stricture|hypospad|unlabell?ed|\bct\b|\bmri\b|mice|mouse|infographic|tutorial|disorders|diseases|malform|trauma|injur|catheter|tube", txt, re.I): return False
     if not (MEDSIG.search(txt) or x["src"] == "wellcome"): return False
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
