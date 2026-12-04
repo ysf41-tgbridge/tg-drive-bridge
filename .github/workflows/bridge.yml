@@ -61,6 +61,12 @@ jobs:
           path: tstate
           key: tstate-never-matches-${{ github.run_id }}
           restore-keys: tstate-
+      - name: restore converted model (ctlab)
+        if: steps.chk.outputs.skip != '1'
+        uses: actions/cache/restore@v4
+        with:
+          path: ct2model
+          key: ct2model-turbo-eg-v1
       - name: fetch figure catalog (optional)
         if: steps.chk.outputs.skip != '1'
         env:
@@ -117,6 +123,12 @@ jobs:
         with:
           path: tstate
           key: tstate-${{ github.run_id }}
+      - name: save converted model (ctlab)
+        if: always() && steps.chk.outputs.skip != '1' && hashFiles('ct2model/model.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ct2model
+          key: ct2model-turbo-eg-v1
       - name: commit queue changes
         if: always() && steps.chk.outputs.skip != '1'
         run: |

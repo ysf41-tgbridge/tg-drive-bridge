@@ -1,0 +1,131 @@
+male urethra
+female urethra
+pre-prostatic part
+prostatic part
+membranous part
+spongy urethra
+bulbous part
+penile urethra
+navicular fossa
+external urethral meatus
+internal urethral opening
+external urethral opening
+ejaculatory duct
+vas deferens
+seminal vesicle
+alkaline fluid
+prostate gland
+verumontanum
+prostatic utricle
+urethral crest
+external urethral sphincter
+internal urethral sphincter
+bladder neck
+urinary bladder
+perineal membrane
+deep perineal pouch
+corpus spongiosum
+corpus cavernosum
+bulbourethral gland
+pudendal nerve
+internal pudendal artery
+inferior vesical artery
+middle rectal artery
+deep inguinal lymph nodes
+vaginal vestibule
+detrusor muscle
+hypogastric plexus
+lymphatic drainage
+urethra
+urethral
+membranous urethra
+prostatic urethra
+bulbar urethra
+urethral meatus
+urethral orifice
+urethral glands
+internal urethral orifice
+external urethral orifice
+sphincter
+sphincters
+sphincter urethrae
+bladder
+trigone
+ureter
+ureteric orifice
+detrusor
+prostate
+prostatic sinus
+seminal colliculus
+colliculus seminalis
+ductus deferens
+epididymis
+testis
+glans penis
+bulb of the penis
+crus of the penis
+perineum
+perineal
+perineal body
+superficial perineal pouch
+pelvic floor
+pelvic diaphragm
+levator ani
+coccygeus
+obturator internus
+ischiopubic ramus
+pubic symphysis
+pudendal canal
+internal pudendal vein
+internal iliac artery
+internal iliac vein
+internal iliac lymph nodes
+external iliac lymph nodes
+superficial inguinal lymph nodes
+obturator lymph nodes
+superior vesical artery
+vaginal artery
+uterine artery
+artery of the bulb
+bulbourethral artery
+dorsal artery of the penis
+prostatic venous plexus
+vesical venous plexus
+inferior hypogastric plexus
+superior hypogastric plexus
+pelvic splanchnic nerves
+sympathetic
+parasympathetic
+somatic
+lateral horn
+sacral parasympathetic nucleus
+hypogastric nerve
+vestibule
+vagina
+vaginal orifice
+clitoris
+labia minora
+labia majora
+vulva
+anus
+anal canal
+rectum
+rectovesical pouch
+catheterization
+catheter
+Foley catheter
+micturition
+urinary tract infection
+urethritis
+cystitis
+stricture
+hypospadias
+epispadias
+arterial supply
+venous drainage
+nerve supply
+innervation
+smooth muscle
+skeletal muscle
+involuntary
+voluntary
