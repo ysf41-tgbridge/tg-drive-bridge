@@ -164,7 +164,7 @@ NONMED = re.compile(r"erotic|porn|boudoir|pin-?up|glamou?r|fetish|cosplay|selfie
 MEDSIG = re.compile(r"anatom|urethr|bladder|prostat|pelvi|perine|sphincter|urinar|ureter|kidney|renal|gray|lymph|vagin|uter|ovar|muscle|diaphragm|genit|reproduct|urogen|sagittal|coronal", re.I)
 
 FEMW = re.compile(r"female|vagin|uter|ovar|clitor|vulva|labia|womb|woman|women|both sexes|male and female|male & female|female and male|cervix|fallopian", re.I)
-MALEW = re.compile(r"\bmale\b|\bmen\b|prostat|penile|penis|testi|scrot|seminal|ejaculat|epididym|vas deferens|bulbourethral|spongy", re.I)
+MALEW = re.compile(r"membranous|bulbar|prostatic|\bmale\b|\bmen\b|prostat|penile|penis|testi|scrot|seminal|ejaculat|epididym|vas deferens|bulbourethral|spongy", re.I)
 def scope(t):
     tx = " ".join([t.get("heading", "")] + list(t.get("queries") or []))
     f, m = bool(FEMW.search(tx)), bool(MALEW.search(tx))
@@ -173,7 +173,7 @@ def scope(t):
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
     txt = x["title"] + " " + x["text"]
-    if NONMED.search(txt) or BAD.search(txt) or re.search(r"histolog|microanat|micro|sinus|persist|visuali|adenocarcin|dissertation|stricture|hypospad|unlabell?ed|\bct\b|\bmri\b|mice|mouse|infographic|tutorial|disorders|diseases|malform|trauma|injur|catheter|tube", txt, re.I): return False
+    if NONMED.search(txt) or BAD.search(txt) or re.search(r"histolog|microanat|micro|sinus|persist|visuali|adenocarcin|dissertation|stricture|hypospad|unlabell?ed|\bct\b|\bmri\b|mice|mouse|infographic|tutorial|\bhole\b|being opened|large male|disorders|diseases|malform|trauma|injur|catheter|tube", txt, re.I): return False
     if not (MEDSIG.search(txt) or x["src"] == "wellcome"): return False
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
@@ -185,11 +185,19 @@ def det_gate(x, t):
     return True
 
 def vision_check(t, imgs, lv):
-    """optional second opinion: ONE attempt, no retries. Returns {i: verdict} or None; the first failure switches vision off for the rest of the run."""
-    if time.time() < VISION.get("until", 0): return None
-    v = gate_topic(t, imgs, lv)
-    if v is None: VISION["until"] = time.time() + 75; print("  vision rate-limited: metadata gates for the next 75 s", flush=True)
-    return v
+    """second opinion (explicit/medical/relevance/sex scope). Per-minute 429: wait out the window (max 2 waits in a row), then try again; two failed retries in a row = daily quota, vision off for the run."""
+    if VISION.get("dead"): return None
+    for k in range(3):
+        wait = VISION.get("until", 0) - time.time()
+        if wait > 0:
+            if k == 0 and scope(t) == "any": return None
+            time.sleep(min(wait, 70))
+        v = gate_topic(t, imgs, lv)
+        if v is not None: VISION["fails"] = 0; return v
+        VISION["fails"] = VISION.get("fails", 0) + 1; VISION["until"] = time.time() + 65
+        if VISION["fails"] >= 3: VISION["dead"] = True; print("  vision quota gone: metadata gates only", flush=True); return None
+        print("  vision rate-limited: waiting for the window", flush=True)
+    return None
 
 def prep_topic(t, state, lv):
     cands = search_topic(t, state, lv)[:6]
