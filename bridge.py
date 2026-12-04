@@ -23,6 +23,8 @@ def start_session(name, size, mime):
     It returns only the one-file upload URI; no Drive token ever leaves Google."""
     r = requests.post(G_ENDPOINT_URL, json={"k": G_ENDPOINT_KEY, "action": "init", "name": name,
                                             "size": size, "mime": mime}, timeout=90)
+    if r.status_code >= 400 or "json" not in (r.headers.get("content-type") or "").lower():
+        log("drive endpoint reply:", r.status_code, r.headers.get("content-type"), re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))[:240])   # diagnostics only: this is Google's reply, never our key
     r.raise_for_status()
     loc = r.json().get("location")
     if not loc or not loc.startswith("https://"):
@@ -446,6 +448,11 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "autogloss2.py", path, out], env=dict(os.environ)).returncode
                 log("autogloss2 result", rc); fails += (rc != 0); continue
+            if it.get("action") == "driveprobe":      # tiny upload to check the Drive endpoint
+                p = os.path.join("tout", "probe.txt"); os.makedirs("tout", exist_ok=True); open(p, "w").write("probe")
+                try: upload(p, "LAB_driveprobe.txt", "text/plain"); log("driveprobe ok")
+                except Exception as e: log("driveprobe failed", str(e)[:200])
+                continue
             if it.get("action") == "restorelab":      # lab-only glossary restoration (Groq text selector), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "restorelab.py", path, out], env=dict(os.environ)).returncode
