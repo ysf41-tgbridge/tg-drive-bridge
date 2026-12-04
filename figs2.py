@@ -1,0 +1,178 @@
+"""Stage-2 pictures v2: many free sources fetched in parallel (short timeouts), metadata first, only top candidates downloaded,
+loose gate (explicit-genital + medical + relevance in ONE vision call per topic), 2-5 word captions. lv = the lecture module (helpers)."""
+import re, json, time, base64, io, html, hashlib, urllib.request, urllib.parse, sys
+from concurrent.futures import ThreadPoolExecutor
+
+UA = {"User-Agent": "LectureBridge/1.0 (https://github.com/ysf41-tgbridge/tg-drive-bridge; private study tool) python-urllib"}
+T = 9   # per-request timeout (s)
+GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","figure","scheme","schematic","drawing","view","male","female","structure","structures"}
+BAD = re.compile(r"\b(mri|ct scan|ultrasound|histolog|micrograph|carcinoma|cancer|tumou?r|neoplasm|radiograph|x-ray|cadaver|surgery|surgical|photograph|fetus|embryo|cat|dog|rat|mouse|horse|cow)\b", re.I)
+
+def _get(url, tries=2):
+    for i in range(tries):
+        try: return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=T).read()
+        except Exception as e:
+            if i == tries - 1: raise
+            time.sleep(1.5)
+
+def _stems(s): return {w[:6] for w in re.findall(r"[a-z]{4,}", (s or "").lower())} - {w[:6] for w in GEN}
+
+def src_commons(q):
+    u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({"action":"query","generator":"search","gsrnamespace":6,"gsrsearch":q+" filetype:bitmap|drawing","gsrlimit":12,
+        "prop":"imageinfo","iiprop":"url|extmetadata|size|mime","iiurlwidth":900,"format":"json"})
+    d = json.loads(_get(u)); out = []
+    for p in (d.get("query", {}).get("pages", {}) or {}).values():
+        ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {}); lic = md.get("LicenseShortName", {}).get("value", "")
+        if not ii.get("thumburl") or ii.get("mime") not in ("image/jpeg", "image/png", "image/svg+xml"): continue
+        if not re.match(r"(cc[ -]by|cc0|public domain|pd|attribution)", lic, re.I) or re.search(r"\bnc\b|-nc", lic, re.I): continue
+        if re.search(r"logo|icon|ambox|flag|map of|portrait|commons-", p["title"], re.I): continue
+        if re.search(r"[-_ ](es|fr|de|pt|it|ru|zh|ja|ko|tr|pl|nl|sv|fi|uk|cs|hu|id|vi|he|fa|ar)\.(png|jpe?g|svg)$", p["title"], re.I): continue
+        desc = re.sub(r"<[^>]+>", "", md.get("ImageDescription", {}).get("value", ""))
+        out.append({"src": "commons", "id": p["title"], "title": p["title"][5:], "text": html.unescape(desc)[:300], "url": ii["thumburl"], "lic": lic, "svg": ii["mime"] == "image/svg+xml", "p": 1.0})
+    return out
+
+def src_openverse(q):
+    u = "https://api.openverse.org/v1/images/?" + urllib.parse.urlencode({"q": q, "license": "cc0,pdm", "page_size": 12, "mature": "false"})
+    d = json.loads(_get(u)); out = []
+    for r in d.get("results", []):
+        out.append({"src": "openverse", "id": r["id"], "title": r.get("title") or "", "text": " ".join(t.get("name", "") for t in (r.get("tags") or [])[:12]),
+                    "url": r.get("thumbnail") or r.get("url"), "alt_url": r.get("url"), "lic": r.get("license", ""), "svg": False, "p": 0.9})
+    return [o for o in out if o["url"]]
+
+def src_wellcome(q):
+    u = "https://api.wellcomecollection.org/catalogue/v2/images?" + urllib.parse.urlencode({"query": q, "locations.license": "pdm,cc-0", "pageSize": 12})
+    d = json.loads(_get(u)); out = []
+    for r in d.get("results", []):
+        loc = (r.get("locations") or [{}])[0]; base = (loc.get("url") or "").replace("/info.json", "")
+        if not base: continue
+        out.append({"src": "wellcome", "id": r["id"], "title": (r.get("source") or {}).get("title", ""), "text": "", "url": base + "/full/!900,900/0/default.jpg", "lic": (loc.get("license") or {}).get("id", ""), "svg": False, "p": 0.8})
+    return out
+
+def src_openi(q):
+    u = "https://openi.nlm.nih.gov/api/search?" + urllib.parse.urlencode({"query": q, "it": "xg", "m": 1, "n": 12})
+    d = json.loads(_get(u)); out = []
+    for r in d.get("list", []):
+        if (r.get("ccLicense") or "") not in ("by", "bysa", "cc0", "pd"): continue
+        img = r.get("image") or {}
+        out.append({"src": "openi", "id": r.get("imgLarge", ""), "title": r.get("title", ""), "text": re.sub(r"<[^>]+>", "", str(img.get("caption", "")))[:300],
+                    "url": "https://openi.nlm.nih.gov" + r["imgLarge"], "lic": "cc-" + r["ccLicense"], "svg": False, "p": 0.7})
+    return out
+
+SOURCES = [("commons", src_commons), ("openverse", src_openverse), ("wellcome", src_wellcome), ("openi", src_openi)]
+
+def search_topic(t, state, lv):
+    STOPQ = {"and","of","the","in","a","an","to","for","with","on","by","its","overall","course","parts","part"}
+    def words(x): return [w for w in re.findall(r"[A-Za-z]+", x or "") if w.lower() not in STOPQ and w.lower() not in ("labeled","labelled","diagram","schematic","view","anatomy")]
+    qs = []
+    hw = words(t.get("heading", ""))
+    cand_q = [" ".join(hw[k:k+2]) for k in range(max(1, len(hw) - 1))] + [" ".join(hw[:3])]
+    for q in (t.get("queries") or []): cand_q.append(" ".join(words(q)[:3]))
+    cand_q.append((" ".join(hw[-1:]) + " anatomy").strip())
+    for q in cand_q:
+        q = q.strip()
+        if len(q) > 3 and q.lower() not in [x.lower() for x in qs]: qs.append(q)
+    qs = qs[:5]
+    jobs = [(n, f, q) for qi, q in enumerate(qs) for n, f in SOURCES if n == "commons" or qi < 2]
+    def run(j):
+        n, f, q = j
+        key = "f2s|" + n + "|" + q
+        c = state / (hashlib.sha256(key.encode()).hexdigest()[:24] + ".s2.json")
+        if c.exists(): return json.loads(c.read_text())
+        try: r = f(q)
+        except Exception as e: print(f"  src {n} '{q[:40]}' failed {str(e)[:60]}", flush=True); return []
+        if r: c.write_text(json.dumps(r))
+        return r
+    with ThreadPoolExecutor(8) as ex: res = list(ex.map(run, jobs))
+    seen, cands = set(), []
+    for r in res:
+        for x in r:
+            k = re.sub(r"[^a-z0-9]", "", x["title"].lower())[:40] or x["id"]
+            if k in seen or x["id"] in lv.USED or x["title"] in lv.USED: continue
+            seen.add(k); cands.append(x)
+    cw = _stems(" ".join([t.get("heading", "")] + list(t.get("queries") or [])[:2]))
+    def score(x):
+        tw = _stems(x["title"]); dw = _stems(x["text"])
+        s = 2.0 * len(tw & cw) + 1.0 * len(dw & cw)
+        if x["svg"]: s += 1.0
+        if BAD.search(x["title"] + " " + x["text"]): s -= 4
+        if re.search(r"gray|anatom|urethra|bladder|pelvi|prostat|perine|sphincter|urinar", x["title"] + " " + x["text"], re.I): s += 1
+        return s * x["p"]
+    cands.sort(key=score, reverse=True)
+    print(f"fig2 '{t.get('heading','')}': {len(cands)} candidates; top: " + " | ".join(f"{c['src']}:{c['title'][:40]}" for c in cands[:3]), flush=True)
+    return [c for c in cands if score(c) > 0][:4]
+
+def fetch_img(c):
+    for u in (c["url"], c.get("alt_url")):
+        if not u: continue
+        try:
+            raw = _get(u)
+            from PIL import Image
+            im = Image.open(io.BytesIO(raw)); im.load()
+            if min(im.size) < 250: return None
+            if im.mode in ("P", "RGBA", "LA"): im = im.convert("RGBA"); bg = Image.new("RGB", im.size, "white"); bg.paste(im, mask=im.split()[-1]); im = bg
+            else: im = im.convert("RGB")
+            im.thumbnail((1000, 1000)); buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+            return dict(c, b64=base64.b64encode(buf.getvalue()).decode(), mime="image/jpeg")
+        except Exception as e: print("  fetch failed", c["src"], str(e)[:50], flush=True)
+    return None
+
+GATE = """For each image I give the intended lecture topic. Return per image: explicit = true ONLY if it plainly shows realistic external genitalia (photo or detailed realistic drawing of a penis, scrotum, vulva); schematic plates, sagittal sections, internal organs and labelled diagrams are NOT explicit. medical = true if it is a medical/anatomical/physiological illustration or figure (not a random photo, logo, map, animal or unrelated object). rel = 0, 1 or 2: 2 = shows the topic's main structure, 1 = related urinary/pelvic/reproductive anatomy that helps the topic, 0 = unrelated. credit = true if a source/author/institute credit or watermark text is visible at an edge. Return JSON only: {"verdicts":[{"i":1,"explicit":false,"medical":true,"rel":2,"credit":false}]}"""
+
+def gate_topic(t, imgs, lv):
+    prompt = GATE + "\n\n" + "\n".join(f"Image {j}: topic = {t.get('heading','')}" for j in range(1, len(imgs) + 1))
+    shr = [lv._shrink(x["b64"], x["mime"]) for x in imgs]
+    try: raw = lv.groq_vision(prompt, shr)
+    except Exception as e:
+        print("  groq gate failed, gemini:", str(e)[:60], flush=True)
+        try: raw = lv.gemini_vision(prompt, shr)
+        except Exception as e2: print("  gate unavailable", str(e2)[:60], flush=True); return None
+    try: return {int(v["i"]): v for v in json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())["verdicts"]}
+    except Exception as e: print("  gate parse failed", str(e)[:60], flush=True); return None
+
+def caption(t, f, lv):
+    head = str(t.get("heading") or "").strip()
+    try:
+        j = lv.groq_chat('Write a 2-5 word Flow-style anatomical figure caption for a medical lecture note. Name only the primary structure or view. No articles, no punctuation, no verbs, no source or author names. Topic: %s. Source title: %s. Return JSON {"caption": str}.' % (head, re.sub(r"\.(svg|png|jpg|jpeg)$", "", f.get("title", ""), flags=re.I)[:100]), as_json=True)
+        if isinstance(j, str): j = json.loads(re.sub(r"^```(?:json)?|```$", "", j.strip()).strip())
+        c = re.sub(r"\s+", " ", str((j or {}).get("caption") or "")).strip().strip('"').rstrip(".")
+        if 1 <= len(c.split()) <= 6 and not re.search(r"gray|wikimedia|commons|cc[ -]by|public domain|wellcome|nih|openverse", c, re.I): return c
+    except Exception as e: print("  caption failed", str(e)[:60], flush=True)
+    return " ".join(head.split()[:5])
+
+def pick_for_topic(t, state, lv):
+    cands = search_topic(t, state, lv)[:6]
+    with ThreadPoolExecutor(6) as ex: allimgs = [i for i in ex.map(fetch_img, cands) if i]
+    for c0 in range(0, len(allimgs), 3):
+        imgs = allimgs[c0:c0 + 3]
+        v = gate_topic(t, imgs, lv)
+        if v is None:   # no vision: only the best text-ranked image from a medical-source feed
+            x = imgs[0]
+            if x["src"] in ("commons", "wellcome", "openi"): return x
+            continue
+        best = None
+        for j, x in enumerate(imgs, 1):
+            d = v.get(j) or {}
+            print(f"  gate {x['src']}:{x['title'][:45]} explicit={d.get('explicit')} medical={d.get('medical')} rel={d.get('rel')} credit={d.get('credit')}", flush=True)
+            if d.get("explicit") or not d.get("medical") or int(d.get("rel") or 0) < 1: continue
+            if best is None or int(d.get("rel") or 0) > best[0]: best = (int(d.get("rel") or 0), x, d)
+        if best: return best[1] | {"_credit": bool(best[2].get("credit"))}
+    return None
+
+def build(topics, state, lv):
+    """returns list aligned with topics: figure dict (with b64) or None"""
+    topics = [t for t in topics]
+    with ThreadPoolExecutor(4) as ex: figs = list(ex.map(lambda t: pick_for_topic(t, state, lv), topics))
+    out, used = [], set()
+    for t, f in zip(topics, figs):
+        if f and f["id"] not in used and f["title"] not in used:
+            used.add(f["id"]); used.add(f["title"]); lv.USED.add(f["id"]); out.append(f)
+        else: out.append(None)
+    return out
+
+def render(d, figs, lv):
+    h = f"<div class=banner>{lv.E(d['title'])}</div>"; n = 0
+    for t, f in zip(d["topics"], figs):
+        if not f: continue
+        if f.get("_credit"): f = lv.strip_credit(dict(f, title=f["title"]))
+        n += 1; h += f"<div class=sec><b>{n:02d}</b>{lv.E(t['heading'])}</div>" + f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{lv.E(caption(t, f, lv))}</div></div>"
+    return lv.page(d["title"], h), n

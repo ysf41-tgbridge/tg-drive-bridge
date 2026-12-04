@@ -1995,7 +1995,7 @@ def main():
                 lambda: (get_figplan() if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     embeds = None
-    if a.mode in ("notes", "images", "all") and not a.nofigs:
+    if a.mode in ("notes", "images", "all") and not a.nofigs and not (a.mode == "images" and os.environ.get("FIGS2", "1") == "1"):
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
     if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
@@ -2004,6 +2004,12 @@ def main():
     if a.mode in ("verbatim", "all"): to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
     if a.mode in ("notes", "all"): to_pdf(render_notes(get_notes(), meta, embeds), out / f"{name}.notes.pdf")
     if a.mode in ("questions", "all"): to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
+    if a.mode == "images" and os.environ.get("FIGS2", "1") == "1":
+        import figs2, time as _t; t0 = _t.time(); plan = get_figplan(); print("plan topics", len(plan["topics"]), flush=True)
+        f2 = figs2.build(plan["topics"], state, sys.modules[__name__]); ph, n = figs2.render(plan, f2, sys.modules[__name__])
+        print(f"figs2 {n} figures in {_t.time()-t0:.0f}s", flush=True)
+        if n: to_pdf(ph, out / f"{name}.pictures.pdf")
+        print("done images v2"); return
     if a.mode in ("images", "all") and not a.nofigs:
         ph, n = render_pictures(plan, figs)
         if n: to_pdf(ph, out / f"{name}.pictures.pdf")
