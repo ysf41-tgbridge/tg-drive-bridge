@@ -1124,7 +1124,8 @@ def render_verbatim(text, title, meta):
         p = st.split(":")
         return f"{int(p[0]) * 60 + int(p[1]):02d}:{p[2]}" if len(p) == 3 else st   # 00:04:30 -> 04:30
     for st, bds in split_g:
-        body = E(" ".join(bds)); body = re.sub(r"([A-Za-z][A-Za-z0-9\-'’/ ()%.,+]*[A-Za-z0-9)%])", r"<span class=en>\1</span>", body)
+        _raw = re.split(r"([A-Za-z][A-Za-z0-9\-'’/ ()%.,+]*[A-Za-z0-9)%])", " ".join(bds))   # wrap Latin runs on the RAW text, escape each part once (escaping first split "&#x27;" into visible junk)
+        body = "".join(f"<span class=en>{E(p)}</span>" if i % 2 else E(p) for i, p in enumerate(_raw))
         ts = f"<div class=ts>{E(_fmt(st))}</div>" if st else ""
         h += f"<div style='break-inside:avoid'>{ts}<p class='seg ar'>{body}</p></div>"
     return page(title, h, rtl=True)
