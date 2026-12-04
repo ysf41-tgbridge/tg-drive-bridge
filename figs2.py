@@ -140,7 +140,7 @@ def caption(t, f, lv):
     except Exception as e: print("  caption failed", str(e)[:60], flush=True)
     return " ".join(head.split()[:5]).title()
 
-VISION = {"ok": True}
+VISION = {"ok": __import__("os").environ.get("FIGS2_VISION", "0") == "1"}   # Groq/Gemini vision quota is exhausted most days and its retries cost minutes: metadata gates are the default
 GENW = re.compile(r"penis|glans|scrot|testi|vulva|clitor|labia|foreskin|prepuce|circumcis|uncircumcis|phallus|erect|nude|naked|orifice|meatus|opening", re.I)
 CUE = re.compile(r"diagram|schem|section|sagittal|coronal|gray|plate|illustrat|labell?ed|anatomy of|svg|drawing|plan|cross", re.I)
 NONMED = re.compile(r"erotic|porn|boudoir|pin-?up|glamou?r|fetish|cosplay|selfie|dating|sculpture|painting|statue|logo|banner|cover|shutterstock|getty|alamy|watermark|poster|infographic|pattern|texture|cartoon", re.I)
@@ -149,7 +149,7 @@ MEDSIG = re.compile(r"anatom|urethr|bladder|prostat|pelvi|perine|sphincter|urina
 def det_gate(x, t):
     """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
     txt = x["title"] + " " + x["text"]
-    if NONMED.search(txt) or BAD.search(txt) or re.search(r"histolog|adenocarcin|dissertation|stricture|hypospad|unlabell?ed|\bct\b|\bmri\b|mice|mouse|infographic|tutorial|disorders|diseases|malform|trauma|injur|catheter|tube", txt, re.I): return False
+    if NONMED.search(txt) or BAD.search(txt) or re.search(r"histolog|microanat|micro|sinus|persist|visuali|adenocarcin|dissertation|stricture|hypospad|unlabell?ed|\bct\b|\bmri\b|mice|mouse|infographic|tutorial|disorders|diseases|malform|trauma|injur|catheter|tube", txt, re.I): return False
     if not (MEDSIG.search(txt) or x["src"] == "wellcome"): return False
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
