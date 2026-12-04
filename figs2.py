@@ -97,6 +97,7 @@ def search_topic(t, state, lv):
         if BAD.search(x["title"] + " " + x["text"]): s -= 4
         if re.search(r"gray|anatom|urethra|bladder|pelvi|prostat|perine|sphincter|urinar", x["title"] + " " + x["text"], re.I): s += 1
         return s * x["p"]
+    for c in cands: c['_s'] = score(c)
     cands.sort(key=score, reverse=True)
     print(f"fig2 '{t.get('heading','')}': {len(cands)} candidates; top: " + " | ".join(f"{c['src']}:{c['title'][:40]}" for c in cands[:3]), flush=True)
     return [c for c in cands if score(c) > 0][:4]
@@ -135,27 +136,46 @@ def caption(t, f, lv):
         j = lv.groq_chat('Write a 2-5 word Flow-style anatomical figure caption for a medical lecture note. Name only the primary structure or view. No articles, no punctuation, no verbs, no source or author names. Topic: %s. Source title: %s. Return JSON {"caption": str}.' % (head, re.sub(r"\.(svg|png|jpg|jpeg)$", "", f.get("title", ""), flags=re.I)[:100]), as_json=True)
         if isinstance(j, str): j = json.loads(re.sub(r"^```(?:json)?|```$", "", j.strip()).strip())
         c = re.sub(r"\s+", " ", str((j or {}).get("caption") or "")).strip().strip('"').rstrip(".")
-        if 1 <= len(c.split()) <= 6 and not re.search(r"gray|wikimedia|commons|cc[ -]by|public domain|wellcome|nih|openverse", c, re.I): return c
+        if 1 <= len(c.split()) <= 6 and not re.search(r"gray|wikimedia|commons|cc[ -]by|public domain|wellcome|nih|openverse", c, re.I): return c.title().replace("Of","of").replace("And","and")
     except Exception as e: print("  caption failed", str(e)[:60], flush=True)
-    return " ".join(head.split()[:5])
+    return " ".join(head.split()[:5]).title()
 
-def gate_retry(t, imgs, lv):
-    for k in range(3):
-        v = gate_topic(t, imgs, lv)
-        if v is not None: return v
-        time.sleep(20)
-    return None
+VISION = {"ok": True}
+GENW = re.compile(r"penis|glans|scrot|testi|vulva|clitor|labia|foreskin|prepuce|circumcis|uncircumcis|phallus|erect|nude|naked|orifice|meatus|opening", re.I)
+CUE = re.compile(r"diagram|schem|section|sagittal|coronal|gray|plate|illustrat|labell?ed|anatomy of|svg|drawing|plan|cross", re.I)
+NONMED = re.compile(r"erotic|porn|boudoir|pin-?up|glamou?r|fetish|cosplay|selfie|dating|sculpture|painting|statue|logo|banner|cover|shutterstock|getty|alamy|watermark|poster|infographic|pattern|texture|cartoon", re.I)
+MEDSIG = re.compile(r"anatom|urethr|bladder|prostat|pelvi|perine|sphincter|urinar|ureter|kidney|renal|gray|lymph|vagin|uter|ovar|muscle|diaphragm|genit|reproduct|urogen|sagittal|coronal", re.I)
+
+def det_gate(x, t):
+    """metadata-only gates: license/source (already filtered at search), medical signal, non-medical blocklist, photo-of-genitals guard, size."""
+    txt = x["title"] + " " + x["text"]
+    if NONMED.search(txt): return False
+    if not (MEDSIG.search(txt) or x["src"] == "wellcome"): return False
+    if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
+    if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
+    if x.get("_s", 0) < 2: return False   # needs real topic overlap
+    return True
+
+def vision_check(t, imgs, lv):
+    """optional second opinion: ONE attempt, no retries. Returns {i: verdict} or None; the first failure switches vision off for the rest of the run."""
+    if not VISION["ok"]: return None
+    v = gate_topic(t, imgs, lv)
+    if v is None: VISION["ok"] = False; print("  vision unavailable: metadata gates only from here", flush=True)
+    return v
 
 def prep_topic(t, state, lv):
     cands = search_topic(t, state, lv)[:6]
     with ThreadPoolExecutor(6) as ex: return [i for i in ex.map(fetch_img, cands) if i]
 
 def pick_from(t, allimgs, lv):
-    for c0 in range(0, len(allimgs), 3):
-        imgs = allimgs[c0:c0 + 3]
-        v = gate_retry(t, imgs, lv)
-        time.sleep(3)
-        if v is None: continue   # never accept an image the gate could not judge
+    ok = [x for x in allimgs if det_gate(x, t)]
+    ok.sort(key=lambda x: x.get("_s", 0), reverse=True)
+    for x in allimgs:
+        if x not in ok: print(f"  skip(meta) {x['src']}:{x['title'][:50]} s={x.get('_s',0):.1f}", flush=True)
+    for c0 in range(0, len(ok), 3):
+        imgs = ok[c0:c0 + 3]
+        v = vision_check(t, imgs, lv)
+        if v is None: x = imgs[0]; print(f"  pick(meta) {x['src']}:{x['title'][:50]} s={x.get('_s',0):.1f}", flush=True); return x | {"_credit": False}
         best = None
         for j, x in enumerate(imgs, 1):
             d = v.get(j) or {}
