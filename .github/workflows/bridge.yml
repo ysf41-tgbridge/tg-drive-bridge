@@ -26,6 +26,8 @@ on:
         required: false
       fresh:
         required: false
+      pin:
+        required: false
       topic:
         required: false
   schedule:
@@ -107,6 +109,7 @@ jobs:
           ASR_T1: ${{ github.event.inputs.t1 }}
           ASR_V3: ${{ github.event.inputs.v3 }}
           NO_FIXTURE: ${{ github.event.inputs.fresh }}
+          PIN_V3: ${{ github.event.inputs.pin }}
           V3_NO_MODULE: ${{ github.event.inputs.fresh }}
           GHM: ${{ github.event.inputs.ghm }}
           T1_TOPIC: ${{ github.event.inputs.topic }}
