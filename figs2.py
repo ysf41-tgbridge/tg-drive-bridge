@@ -140,12 +140,10 @@ GATE = """For each image I give the intended lecture topic. Return per image: ex
 
 def gate_topic(t, imgs, lv):
     prompt = GATE + "\n\n" + "\n".join(f"Image {j}: topic = {t.get('heading','')}" for j in range(1, len(imgs) + 1))
-    shr = [lv._shrink(x["b64"], x["mime"]) for x in imgs]
+    shr = [lv._shrink(x["b64"], x["mime"], 420) for x in imgs]
+    import os; os.environ["VIS_TRIES"] = "1"
     try: raw = lv.groq_vision(prompt, shr)
-    except Exception as e:
-        print("  groq gate failed, gemini:", str(e)[:60], flush=True)
-        try: raw = lv.gemini_vision(prompt, shr)
-        except Exception as e2: print("  gate unavailable", str(e2)[:60], flush=True); return None
+    except Exception as e: print("  groq gate failed:", str(e)[:70], flush=True); return None
     try: return {int(v["i"]): v for v in json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())["verdicts"]}
     except Exception as e: print("  gate parse failed", str(e)[:60], flush=True); return None
 
@@ -180,6 +178,7 @@ def det_gate(x, t):
     if not x["svg"] and GENW.search(txt) and not CUE.search(x["title"]): return False   # a bare photo about genital parts: out (explicit in the plain obvious sense)
     if re.search(r"\.(jpe?g)$", x["title"], re.I) and not CUE.search(txt) and not x["src"] == "wellcome" and GENW.search(txt): return False
     sc = scope(t)
+    if sc in ("male", "female") and re.search(r"male and female|female and male|male & female|female & male|both sexes|\bmale/female|comparison|\bvs\b|versus", txt, re.I): return False
     if sc == "male" and FEMW.search(txt): return False
     if sc == "female" and MALEW.search(txt) and not re.search(r"female", txt, re.I): return False
     if x.get("_s", 0) < 2: return False   # needs real topic overlap
@@ -187,9 +186,9 @@ def det_gate(x, t):
 
 def vision_check(t, imgs, lv):
     """optional second opinion: ONE attempt, no retries. Returns {i: verdict} or None; the first failure switches vision off for the rest of the run."""
-    if not VISION["ok"]: return None
+    if time.time() < VISION.get("until", 0): return None
     v = gate_topic(t, imgs, lv)
-    if v is None: VISION["ok"] = False; print("  vision unavailable: metadata gates only from here", flush=True)
+    if v is None: VISION["until"] = time.time() + 75; print("  vision rate-limited: metadata gates for the next 75 s", flush=True)
     return v
 
 def prep_topic(t, state, lv):

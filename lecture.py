@@ -143,7 +143,7 @@ def groq_vision(prompt, images):
     last = None
     for m in ("qwen/qwen3.8-27b",):   # llama-4 scout/maverick retired on Groq in 2026; qwen3.8-27b is the current multimodal line (3.6 never existed)
         body = {"model": m, "messages": [{"role": "user", "content": content}], "temperature": 0, "max_completion_tokens": 6000, "response_format": {"type": "json_object"}}
-        for i in range(3):
+        for i in range(int(os.environ.get("VIS_TRIES", "3"))):
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
                   {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0"})
             try:
