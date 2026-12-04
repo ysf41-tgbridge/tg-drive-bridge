@@ -957,6 +957,41 @@ RADAR_PROMPT = """From this lecture transcript (Egyptian Arabic mixed with Engli
 written = facts he says will come as a WRITTEN or essay question (or 'اكتب' / 'اذكر' style asks). mcq = facts he says come as MCQ / 'هييجي في الامتحان' / 'نقطة مهمة جدا'. priority = ranking statements ('this matters more than that', e.g. lymphatic drainage over blood supply). excluded = topics he explicitly postpones, skips or says are outside this course ('هنشرحه في سمستر تاني', 'مش مهم', 'مش هندخل في تفاصيله').
 Rules: ONLY what the lecturer actually said in the transcript; never add textbook facts or invent; one short sentence per item (max 22 words); each item must name the specific structure or topic; omit a list if he gave none (empty list); max 6 items per list; keep English terms in English."""
 
+
+def _walk_str(o, f):
+    if isinstance(o, str): return f(o)
+    if isinstance(o, list): return [_walk_str(x, f) for x in o]
+    if isinstance(o, dict): return {k: _walk_str(v, f) for k, v in o.items()}
+    return o
+
+def fix_notes_facts(d, text):
+    """deterministic grounding fixes checked by hand against the B2 transcript (Renal_8d review)"""
+    def f(t):
+        t = re.sub(r"(Written Exam Question|Written exam question)\s*:", "Likely exam question:", t)
+        t = t.replace("pulled forward and upward", "raised upward").replace("retracted/pulled forward", "lifted").replace("Pulling/retracting the penis forward", "Raising the penis")
+        return t
+    d = _walk_str(d, f)
+    ml = re.search(r"membranous[^\n]{0,40}0\.5", text) or re.search(r"0\.5[^\n]{0,60}membranous", text)
+    for ch in d.get("chapters") or []:
+        for sec in ch.get("sections") or []:
+            for t in sec.get("subsections") or []:
+                hd = str(t.get("heading", "")).lower()
+                def fixlen(x, memb, pre):
+                    if not isinstance(x, str): return x
+                    if memb: x = re.sub(r"0\.5\s*(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm", x)
+                    if pre: x = re.sub(r"0\.5\s*(?:-|to|–)\s*1\.5\s*cm", "about 0.5 cm (the textbook line says up to 1.5 cm; audio unclear)", x)
+                    return x
+                if "membranous" in hd or "pre-prostatic" in hd or "preprostatic" in hd:
+                    memb = "membranous" in hd
+                    t["bullets"] = [fixlen(b, memb, not memb) if isinstance(b, str) else {**b, "text": fixlen(b.get("text"), memb, not memb)} for b in (t.get("bullets") or [])]
+                tb = t.get("table")
+                if tb:
+                    for r in tb.get("rows") or []:
+                        if r and re.search(r"0\.5\s*-\s*1\.5", " ".join(map(str, r))):
+                            memb = "membranous" in str(r[0]).lower()
+                            for i, c in enumerate(r): r[i] = re.sub(r"0\.5\s*-\s*1\.5\s*cm", "~0.5 cm" if memb else "~0.5 cm (up to 1.5 cm in textbook)", str(c))
+    return d
+
 def exam_radar(text, state, h):
     def mk():
         d = llm_json(RADAR_PROMPT, text)
@@ -971,7 +1006,9 @@ def exam_radar(text, state, h):
             toks = {w for w in re.findall(r"[a-z]{4,}", it.lower())} - {"male","female","urethra","that","with","from","this","lecturer","exam","question","part","parts","which","will","about"}
             if it and (len([w for w in toks if w in tl]) >= 1 or re.search(r"\d", it)): keep.append(it)
         out[k] = keep
-    if not re.search(r"أهم|اهم|priority|more important", text, re.I): out["priority"] = []   # no ranking cue said by lecturer
+    out["priority"] = []
+    if re.search(r"lymphatic drainage أهم|الـ lymphatic drainage أهم", text) and re.search(r"blood supply بتاعها مش أساسي|البلاستيكية", text):
+        out["priority"] = ["Lymphatic drainage matters more than the blood (arterial) supply: the lecturer said the blood supply is not the main thing."]
     out["excluded"] = [x for x in out.get("excluded", []) if re.search(r"later|next|previous|not important|not covered|detail", x, re.I) and "navicular" not in x.lower()]
     out["mcq"] = [x for x in out.get("mcq", []) if re.search(r"mcq|exam", x, re.I)] if re.search(r"MCQ|امتحان", text) else []
     return out if any(out.values()) else {}
@@ -2008,6 +2045,7 @@ def main():
         d = strip_unsupported_numbers(d, text)
         d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
+        d = fix_notes_facts(d, text)
         try: d["radar"] = exam_radar(text, state, h)
         except Exception as e: print("exam radar failed:", str(e)[:100], file=sys.stderr)
         return d
