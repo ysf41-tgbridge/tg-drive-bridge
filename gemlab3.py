@@ -15,12 +15,14 @@ def ts(path):
     body = {"model": lecture.GEMINI_ASR, "input": [{"type": "text", "text": PROMPT}, {"type": "audio", "data": b64, "mime_type": "audio/ogg"}],
             "generation_config": {"transcription_config": {"mode": {"type": "verbatim", "timestamp_granularities": ["word"]}}}}
     last = None
-    for i in range(3):
+    for i in range(8):
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions", json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": k})
         try: j = json.loads(urllib.request.urlopen(req, timeout=600).read()); break
         except urllib.error.HTTPError as e:
             msg = e.read().decode()[:300]; last = f"http {e.code} {msg[:160]}"
-            if e.code == 429: raise lecture.QuotaPause(last)
+            if e.code == 429:
+                if re.search(r"per day|daily|PerDay", msg, re.I): raise lecture.QuotaPause(last)
+                print("per-minute limit, sleeping 70s", flush=True); time.sleep(70); continue
             if e.code == 400: raise RuntimeError("400 " + msg)
         except Exception as e: last = str(e)[:100]
         time.sleep(10 * (i + 1) + random.random() * 5)
@@ -51,6 +53,7 @@ for c in chunks:
     for i in range(0, len(words), 30):
         g = words[i:i+30]; s = int(g[0][0] + a)
         lines.append(f"[{s//60:02d}:{s%60:02d}] " + " ".join(w for _, w in g))
+    time.sleep(45)
     info.append({"chunk": n, "words": len(words), "tries": tries}); print("chunk", n, "ok", len(words), "words", flush=True); n += 1
 open(f"{out}/gemini3_transcript.txt", "w", encoding="utf-8").write("\n".join(lines))
 json.dump(info, open(f"{out}/gem3_info.json", "w"))
