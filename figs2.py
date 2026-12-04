@@ -159,7 +159,7 @@ def caption(t, f, lv):
     except Exception as e: print("  caption failed", str(e)[:60], flush=True)
     return " ".join(head.split()[:5]).title()
 
-VISION = {"ok": __import__("os").environ.get("FIGS2_VISION", "0") == "1"}   # Groq/Gemini vision quota is exhausted most days and its retries cost minutes: first failed call turns it off for the run
+VISION = {"ok": __import__("os").environ.get("FIGS2_VISION", "1") == "1"}   # Groq/Gemini vision quota is exhausted most days and its retries cost minutes: first failed call turns it off for the run
 GENW = re.compile(r"penis|glans|scrot|testi|vulva|clitor|labia|foreskin|prepuce|circumcis|uncircumcis|phallus|erect|nude|naked|orifice|meatus|opening", re.I)
 CUE = re.compile(r"diagram|schem|section|sagittal|coronal|gray|plate|illustrat|labell?ed|anatomy of|svg|drawing|plan|cross", re.I)
 NONMED = re.compile(r"erotic|porn|boudoir|pin-?up|glamou?r|fetish|cosplay|selfie|dating|sculpture|painting|statue|logo|banner|cover|shutterstock|getty|alamy|watermark|poster|infographic|pattern|texture|cartoon", re.I)
