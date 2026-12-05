@@ -247,7 +247,14 @@ def pick_from(t, allimgs, lv):
     for c0 in range(0, len(ok), 3):
         imgs = ok[c0:c0 + 3]
         v = vision_check(t, imgs, lv)
-        if v is None: print("  no vision verdict for this topic: no figure (an unchecked figure is worse than none)", flush=True); return None
+        if v is None:
+            # strict metadata-only path (vision down): only a labeled plate with strong topic overlap, a single-sex scope that is not contradicted, drawing/svg or titled plate, never a bare photo
+            sc = scope(t)
+            for x in ok:
+                txt = x["title"] + " " + x["text"]
+                if x.get("_s", 0) >= 3 and x["src"] in ("commons", "commonscat", "wellcome") and sc in ("male", "female") and (x["svg"] or CUE.search(txt)) and not GENW.search(txt):
+                    print("  no vision verdict: strict metadata pick", x["title"][:60], "s=%.1f" % x.get("_s", 0), flush=True); return x | {"_credit": False}
+            print("  no vision verdict for this topic and no strict metadata candidate: no figure", flush=True); return None
         best = None
         for j, x in enumerate(imgs, 1):
             d = v.get(j) or {}
