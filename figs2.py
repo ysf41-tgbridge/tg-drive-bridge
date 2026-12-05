@@ -1,3 +1,4 @@
+import os
 """Stage-2 pictures v2: many free sources fetched in parallel (short timeouts), metadata first, only top candidates downloaded,
 loose gate (explicit-genital + medical + relevance in ONE vision call per topic), 2-5 word captions. lv = the lecture module (helpers)."""
 import re, json, time, base64, io, html, hashlib, urllib.request, urllib.parse, sys
@@ -8,9 +9,16 @@ T = 9   # per-request timeout (s)
 GEN = {"anatomy","anatomical","diagram","labeled","labelled","part","parts","section","overview","general","human","body","figure","scheme","schematic","drawing","view","male","female","structure","structures"}
 BAD = re.compile(r"\b(mri|ct scan|ultrasound|histolog|micrograph|carcinoma|cancer|tumou?r|neoplasm|radiograph|x-ray|cadaver|surgery|surgical|photograph|fetus|embryo|cat|dog|rat|mouse|horse|cow)\b", re.I)
 
-def _get(url, tries=2):
+def _get(url, tries=5):
+    """429 from Wikimedia/Openverse: wait Retry-After (or 4/8/16/30 s) and retry instead of losing the candidate; a cap of 3 parallel workers keeps the rate polite"""
     for i in range(tries):
-        try: return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=T).read()
+        try: return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=T + 6).read()
+        except urllib.error.HTTPError as e:
+            if i == tries - 1: raise
+            ra = 0
+            try: ra = int(e.headers.get("Retry-After") or 0)
+            except Exception: pass
+            time.sleep(min(max(ra, [4, 8, 16, 30][min(i, 3)]) if e.code in (429, 503) else 1.5, 40))
         except Exception as e:
             if i == tries - 1: raise
             time.sleep(1.5)
@@ -101,7 +109,7 @@ def search_topic(t, state, lv):
         except Exception as e: print(f"  src {n} '{q[:40]}' failed {str(e)[:60]}", flush=True); return []
         if r: c.write_text(json.dumps(r))
         return r
-    with ThreadPoolExecutor(8) as ex: res = list(ex.map(run, jobs))
+    with ThreadPoolExecutor(3) as ex: res = list(ex.map(run, jobs))
     seen, cands = set(), []
     for r in res:
         for x in r:
@@ -143,7 +151,14 @@ def gate_topic(t, imgs, lv):
     shr = [lv._shrink(x["b64"], x["mime"], 420) for x in imgs]
     import os; os.environ["VIS_TRIES"] = "1"
     try: raw = lv.groq_vision(prompt, shr)
-    except Exception as e: print("  groq gate failed:", str(e)[:70], flush=True); return None
+    except Exception as e:
+        print("  groq gate failed:", str(e)[:70], flush=True)
+        if os.environ.get("_GEM_VIS_DEAD"): return None
+        try: raw = lv.gemini_vision(prompt, shr); print("  gate via gemini vision", flush=True)   # second vision engine so a Groq rate limit does not drop every figure
+        except Exception as e2:
+            print("  gemini gate failed:", str(e2)[:70], flush=True)
+            if "429" in str(e2): os.environ["_GEM_VIS_DEAD"] = "1"
+            return None
     try: return {int(v["i"]): v for v in json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())["verdicts"]}
     except Exception as e: print("  gate parse failed", str(e)[:60], flush=True); return None
 
@@ -215,7 +230,7 @@ def prep_topic(t, state, lv):
     if t.get("pin"):   # plates chosen by eye (labeled Gray/Commons plates, sex scope checked by hand); vision only vetoes
         with ThreadPoolExecutor(3) as ex: return [i for i in ex.map(fetch_img, pinned_cands(t)) if i]
     cands = search_topic(t, state, lv)[:10]
-    with ThreadPoolExecutor(6) as ex: return [i for i in ex.map(fetch_img, cands) if i]
+    with ThreadPoolExecutor(3) as ex: return [i for i in ex.map(fetch_img, cands) if i]
 
 def pick_from(t, allimgs, lv):
     if allimgs and allimgs[0].get("pinned"):
@@ -246,7 +261,7 @@ def pick_from(t, allimgs, lv):
 
 def build(topics, state, lv):
     """returns list aligned with topics: figure dict (with b64) or None. Search+download in parallel, vision gate one topic at a time (Groq vision rate limit)."""
-    with ThreadPoolExecutor(5) as ex: pre = list(ex.map(lambda t: prep_topic(t, state, lv), topics))
+    with ThreadPoolExecutor(2) as ex: pre = list(ex.map(lambda t: prep_topic(t, state, lv), topics))
     out, used = [], set()
     for t, imgs in zip(topics, pre):
         imgs = [x for x in imgs if x["id"] not in used and x["title"] not in used]
