@@ -272,7 +272,11 @@ class Progress:
         self.chat_id, self.last, self.t0 = chat_id, None, time.time()
         self.stage, self.pct, self.tedit, self.k = 0, 0, 0.0, 0
         self.mid = None
-        self._render(0, 0)
+        try: pre = int(os.environ.get("PROG_ID") or 0)
+        except ValueError: pre = 0
+        if pre:   # the Apps Script front end already posted the 0% message right after the tap (like Flow, ~2 s): adopt and edit it
+            self.mid, self.last = pre, self._text(0, 0)
+        else: self._render(0, 0)
 
     def _text(self, n, pct):
         dots = " •" * (1 + self.k % 3)

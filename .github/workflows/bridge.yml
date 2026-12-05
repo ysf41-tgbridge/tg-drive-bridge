@@ -120,6 +120,7 @@ jobs:
           T1_TOPIC: ${{ github.event.inputs.topic }}
           GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGES: ${{ github.event.client_payload.images }}
+          PROG_ID: ${{ github.event.client_payload.prog_id }}
           RESUME: ${{ (github.event_name == 'schedule' || github.event.inputs.resume == '1') && '1' || '' }}
         run: |
           mkdir -p tstate
