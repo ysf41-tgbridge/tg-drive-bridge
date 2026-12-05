@@ -2116,10 +2116,10 @@ def main():
                     if d0 is not None: print("whole-transcript failed, keeping windowed notes:", str(e)[:100], flush=True); return d0
                     raise
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow11"+h, mk)
+        d = cached(state, "flow12"+h, mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow12audit"+h, lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
         d = fix_notes_facts(d, text)
         okf, repf = notes_guards(d, text, total / 60)
