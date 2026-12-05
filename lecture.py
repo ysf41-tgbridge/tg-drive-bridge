@@ -2029,6 +2029,7 @@ def fill_gaps(d, text, state, passes=2):
         for i, ch in enumerate(d["chapters"], 1): ch["number"] = f"{i:02d}"
     cv, gaps = coverage_gaps(d, text)
     print(f"COVERAGE FINAL: {cv:.0%} of transcript segments covered, {len(gaps)} uncovered", flush=True)
+    for g in gaps[:6]: print("  uncovered segment:", re.sub(r"\s+", " ", g)[:260], flush=True)
     return d
 
 def dedupe_contained(d):
