@@ -735,7 +735,8 @@ def build_transcript(src, out, state):
     seams = [f"[{int(s)//60:02d}:{int(s)%60:02d}]" for s, _ in chunks[1:]]
     raw = "\n\n".join(parts)
     print("STAGE 2 reconcile", flush=True)
-    text = cached(state, "transcript2-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))   # pin the reconciled transcript: notes/questions iterate on a stable text
+    text = cached(state, "transcript2-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))
+    text = termfix(state, text)   # pin the reconciled transcript: notes/questions iterate on a stable text
     # keep 100% of the lecture including the closing prayer (Flow fidelity)
     return text, total, sorted(engines)
 
@@ -792,6 +793,37 @@ def gemini_json(prompt, body, max_out=30000, think="medium"):
             if isinstance(j, dict) and j: print("gemini text ok", m, flush=True); return j
         except Exception as e: last = f"{m} {str(e)[:100]}"; print("gemini text failed", last, file=sys.stderr)
     raise RuntimeError("gemini text failed: " + str(last))
+
+
+TERMFIX_PROMPT = """You proofread a verbatim transcript of an Egyptian-Arabic anatomy/medical lecture. The ASR mis-heard English medical terms and numbers. Propose minimal corrections as JSON patches ONLY:
+{"edits": [{"find": "<exact contiguous substring copied from the text>", "replace": "<corrected text>"}]}
+Allowed ONLY:
+1. An English medical/anatomical term that is clearly a mis-hearing of the real term, fixed using the surrounding sentences (examples of this ASR's typical slips: internal iliac heard as 'internal urethra'; internal pudendal heard as 'podontal/bundle/button'; penis heard as 'venous'; corpus spongiosum heard as 'corpus ventriculum'; vulva heard as 'valve'; vesical heard as 'physical'; sympathetic/parasympathetic/somatic heard as other words; bulbourethral heard as 'bulbous urethra').
+2. A number or unit that is impossible in context (e.g. '15 to 20 years' for urethra length where cm is meant; '60 cm' for 0.5-1.5 cm), only when the lecture text itself makes the right value clear.
+Never rephrase, never translate, never add or remove sentences, never touch Arabic words, never touch [MM:SS] stamps, never add facts that are not already evident from the text. If unsure, do not edit. 'find' must appear exactly once in the text window. Return {"edits": []} when nothing is clear."""
+
+def termfix(state, text):
+    if os.environ.get("TERMFIX", "1") != "1": return text
+    def go():
+        lines = text.split("\n"); applied = rejected = 0; step = 45
+        for a in range(0, len(lines), step):
+            win = "\n".join(lines[a:a + step])
+            if not win.strip(): continue
+            try: j = gemini_json(TERMFIX_PROMPT, win, max_out=4000, think="low")
+            except Exception as e: print("termfix window failed", str(e)[:100], file=sys.stderr); continue
+            for ed in (j.get("edits") or [])[:40]:
+                f0, r0 = str(ed.get("find", "")), str(ed.get("replace", ""))
+                if not f0 or f0 == r0 or re.search(r"\[\d\d:\d\d\]", f0 + r0) or win.count(f0) != 1 or not (0.4 < len(r0) / len(f0) < 2.5) or len(f0) > 120:
+                    rejected += 1; continue
+                win = win.replace(f0, r0, 1); applied += 1; print("termfix:", f0[:50], "->", r0[:50], flush=True)
+            lines[a:a + step] = win.split("\n") if False else lines[a:a + step]
+            wl = win.split("\n")
+            if len(wl) == len(lines[a:a + step]): lines[a:a + step] = wl
+        print(f"termfix patches: {applied} applied, {rejected} rejected", flush=True)
+        return "\n".join(lines)
+    try: out = cached(state, "termfix1" + hashlib.md5(text.encode()).hexdigest(), go)
+    except Exception as e: print("termfix skipped", str(e)[:100], file=sys.stderr); return text
+    return out if 0.9 < len(out) / max(len(text), 1) < 1.1 else text
 
 def llm_json(prompt, transcript, first=None):
     if os.environ.get("GEMINI_WHOLE", "1") == "1" and len(transcript.split()) < 30000:
