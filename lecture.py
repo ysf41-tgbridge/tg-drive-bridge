@@ -967,7 +967,7 @@ def _walk_str(o, f):
 def fix_notes_facts(d, text):
     """deterministic grounding fixes checked by hand against the B2 transcript (Renal_8d review)"""
     def f(t):
-        t = re.sub(r"(Written Exam Question|Written exam question)\s*:", "Likely exam question:", t)
+        t = re.sub(r"(Written Exam Question|Written exam question)\s*:", "Exam question:", t)
         t = t.replace("pulled forward and upward", "raised upward").replace("retracted/raised upward","raised upward").replace("retracted/raised","raised").replace("lifted", "lifted").replace("Pulling/retracting the penis forward", "Raising the penis")
         return t
     d = _walk_str(d, f)
@@ -1021,7 +1021,47 @@ def radar_html(r):
         if r.get(k): h += f"<div class='box {cls}'><h6>{name}</h6><ul>" + "".join(f"<li>{E(x)}</li>" for x in r[k]) + "</ul></div>"
     return h
 
-def render_notes(d, meta, embeds=None, tail="", merged=False):
+def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
+    """flow=True: the locked Flow template (flow_template.py). The old inline renderer stays for the lab modes."""
+    if not flow: return _render_notes_old(d, meta, embeds, tail, merged)
+    import flow_template as ft
+    embs, _seenf = [], set()
+    for e in (embeds or []):
+        if e[1] and (merged or e[0].get("embed_in_notes")) and e[1]["title"] not in _seenf:
+            _seenf.add(e[1]["title"]); embs.append(e)
+    chapters, summary = [], []
+    def figblock(e): return {"type": "figure", "b64": e[1]["b64"], "mime": e[1]["mime"], "caption": e[1]["caption"]}
+    for ch in d.get("chapters") or []:
+        blocks = []
+        for s in ch.get("sections") or []:
+            if s.get("pill_title"): blocks.append({"type": "pill", "text": s["pill_title"]})
+            for t in s.get("subsections") or []:
+                if t.get("heading"): blocks.append({"type": "pill", "text": t["heading"]})
+                blocks.append({"type": "bullets", "items": [b["text"] if isinstance(b, dict) else b for b in (t.get("bullets") or [])]})
+                for c in t.get("callouts") or []:
+                    for it in (c.get("items") or ([c.get("text")] if c.get("text") else [])):
+                        if not it: continue
+                        kind = "mcq" if str(c.get("type", "")).startswith("mcq") else "important"
+                        if re.match(r"(Exam question|Likely exam question|Written exam)\s*:", it, re.I): kind = "written"; it = re.sub(r"^[^:]*:\s*", "", it)
+                        summary.append(it); blocks.append({"type": "callout", "kind": kind, "items": [it]})
+                tb = t.get("table")
+                if tb: blocks.append({"type": "table", "title": t.get("heading", ""), "headers": tb.get("headers") or tb.get("columns") or [], "rows": tb.get("rows") or []})
+                best = None
+                for e in list(embs):
+                    if _fig_sex_clash(e, ch.get("title", ""), t.get("heading", "")): continue
+                    ov = _dws(e[0].get("heading", "")) & _dws(t.get("heading", ""))
+                    if ov and (not best or len(ov) > best[0]): best = (len(ov), e)
+                if best: blocks.append(figblock(best[1])); embs.remove(best[1])
+        for e in list(embs):
+            if _fig_sex_clash(e, ch.get("title", ""), ""): continue
+            _a, _b = str(e[0].get("chapter", "")).strip().lower(), str(ch.get("title", "")).strip().lower()
+            if (_a and _b and (_a in _b or _b in _a)) or _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")):
+                blocks.append(figblock(e)); embs.remove(e)
+        chapters.append({"title": ch.get("title", ""), "blocks": blocks})
+    doc = {"title": d["title"], "meta": meta, "radar": d.get("radar"), "chapters": chapters, "summary": summary}
+    return ft.render_flow(doc)
+
+def _render_notes_old(d, meta, embeds=None, tail="", merged=False):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>" + radar_html(d.get("radar"))
     cheat = []
     embs, _seenf = [], set()
@@ -2080,7 +2120,7 @@ def main():
             if f: f = dict(f, _f2=True, caption=figs2.caption(t, f, sys.modules[__name__])); embeds.append((t, f))
             else: embeds.append((t, None))
         print("assembled figures:", sum(1 for e in embeds if e[1]), flush=True)
-        to_pdf(render_notes(consolidate_chapters(get_notes()), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.assembled.pdf")
+        to_pdf(render_notes(consolidate_chapters(get_notes()), f"Duration {max(1, round(total/60))} min", embeds, merged=True, flow=True), out / f"{name}.assembled.pdf")   # Flow layout, no question pages (Yusuf 06:12)
         print("done assembled"); return
     if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
