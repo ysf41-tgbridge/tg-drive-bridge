@@ -510,6 +510,7 @@ async def main():
             if it["kind"] != "resume" and it.get("action") != "transcribe":
                 res = upload(path, name, mime)
                 log("uploaded to Drive, size", res.get("size"))
+                if it.get("action") in ("file", ""): say(it["chat_id"], "✅ اتحفظ في درايف: " + name)
             if go:
                 mode = it["mode"] if it["kind"] == "resume" else (it["mode"] if it.get("mode") else transcribe_mode(cap))
                 r = run_transcribe(path, name, it["chat_id"], it["msg_id"], mode)
