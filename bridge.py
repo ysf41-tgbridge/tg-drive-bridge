@@ -557,7 +557,7 @@ async def main():
                 if (it.get("mode") or "") in ("notes", "questions"): args += ["--nofigs"]   # stage 3 labs: text only, no figure search
                 rc = subprocess.run(args, env=env).returncode
                 log("lab result", rc); fails += (rc not in (0, 75))
-                for f in sorted(glob.glob(os.path.join(out, "*.pdf")) + glob.glob(os.path.join(out, "*.transcript.txt"))):   # to Drive only (account 41), for review in the Gemini app; nothing goes to Telegram
+                for f in ([] if os.environ.get("LAB_DRIVE") != "1" else sorted(glob.glob(os.path.join(out, "*.pdf")) + glob.glob(os.path.join(out, "*.transcript.txt")))):   # dedupe (Dec 5: 14 duplicate LAB_ uploads): lab files stay in the workflow artifact; Drive only when LAB_DRIVE=1. to Drive only (account 41), for review in the Gemini app; nothing goes to Telegram
                     try: upload(f, "LAB_" + os.path.basename(f), "application/pdf" if f.endswith(".pdf") else "text/plain")
                     except Exception as e: log("lab upload failed", e)
                 continue
