@@ -106,7 +106,8 @@
   ],
   "pin": [
    "Gray1142.png"
-  ]
+  ],
+  "caption": "Membranous Urethra Opened"
  },
  {
   "heading": "Male Pelvic Floor and Levator Ani",
@@ -119,7 +120,8 @@
   ],
   "pin": [
    "Gray404.png"
-  ]
+  ],
+  "caption": "Male Pelvic Floor Sagittal"
  },
  {
   "heading": "Pelvic Floor from Above",
@@ -132,7 +134,8 @@
   ],
   "pin": [
    "Grant 1962 209.png"
-  ]
+  ],
+  "caption": "Pelvic Floor Superior View"
  },
  {
   "heading": "Female Pelvis Sagittal Section",
@@ -145,6 +148,7 @@
   ],
   "pin": [
    "Gray1138.png"
-  ]
+  ],
+  "caption": "Female Pelvis Sagittal View"
  }
 ]

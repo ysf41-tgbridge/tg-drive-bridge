@@ -148,6 +148,7 @@ def gate_topic(t, imgs, lv):
     except Exception as e: print("  gate parse failed", str(e)[:60], flush=True); return None
 
 def caption(t, f, lv):
+    if t.get("caption"): return t["caption"]
     head = str(t.get("heading") or "").strip()
     try:
         j = lv.groq_chat('Write a 2-5 word Flow-style anatomical figure caption for a medical lecture note. Name only the primary structure or view. No articles, no punctuation, no verbs, no source or author names. Topic: %s. Source title: %s. Return JSON {"caption": str}.' % (head, re.sub(r"\.(svg|png|jpg|jpeg)$", "", f.get("title", ""), flags=re.I)[:100]), as_json=True)
