@@ -60,7 +60,7 @@ table{border-collapse:collapse;width:calc(100% - 24px);margin:6px 0 12px 24px;br
 .leg{font-size:13.6px;color:#5D6C69;margin:0 0 8px}.leg i{display:inline-block;width:0;height:0;border-left:8px solid;border-top:5px solid transparent;border-bottom:5px solid transparent;margin-right:5px}
 .row{border-radius:8px;padding:10px 14px 10px 40px;margin:0 0 6px;break-inside:avoid;position:relative}.row:before{content:"";position:absolute;left:12px;top:17px;border-left:9px solid;border-top:6px solid transparent;border-bottom:6px solid transparent}
 .row.mcq{background:#E9E7F6}.row.mcq:before{border-left-color:#4B45A3}.row.imp{background:#FBE5E3}.row.imp:before{border-left-color:#B0382F}
-.fig{margin:12px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:100mm}.cap{font-size:11.52px;color:#9AA0A6;margin-top:6px}
+.fig{margin:12px 0;text-align:center;break-inside:avoid}.fig img{max-width:62%;max-height:75mm}.cap{font-size:11.52px;color:#9AA0A6;margin-top:6px}
 """
 
 _KIND = {"written": ("mcq", "MCQ POINT"), "mcq": ("mcq", "MCQ POINT"), "important": ("imp", "IMPORTANT"), "priority": ("imp", "IMPORTANT")}
