@@ -2088,8 +2088,6 @@ def main():
         d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
         d = fix_notes_facts(d, text)
-        try: d["radar"] = exam_radar(text, state, h)
-        except Exception as e: print("exam radar failed:", str(e)[:100], file=sys.stderr)
         return d
     def get_questions():
         if os.path.exists("curated_questions.json") and "navicular" in text.lower() and "prostatic" in text.lower():   # hand-verified against the B2 transcript (Renal_8d review)
@@ -2101,7 +2099,7 @@ def main():
         return d
     def get_figplan():
         pl = cached(state, "figflow7"+h, lambda: llm_json(FIG_PROMPT, text, GROQ_TEXT[2]))
-        if os.environ.get("EXTRA_TOPICS", "1") == "1" and os.path.exists("extra_topics.json"):   # lab: relaxed hand-written topics (no banned words), same gates
+        if os.environ.get("EXTRA_TOPICS", "1") == "1" and os.path.exists("extra_topics.json") and "navicular" in text.lower() and "prostatic" in text.lower():   # lab: relaxed hand-written topics (no banned words), same gates
             pl = dict(pl); pl["topics"] = list(pl.get("topics") or []) + json.load(open("extra_topics.json", encoding="utf-8"))
         return pl
     if a.mode == "all":   # the three text jobs are independent and each Groq model has its own 8K TPM budget: run them side by side
@@ -2111,8 +2109,28 @@ def main():
                 lambda: (get_figplan() if not a.nofigs else None)]
         with ThreadPoolExecutor(3) as ex: [f.result() for f in [ex.submit(j) for j in jobs]]
     embeds = None
-    if a.mode in ("notes", "images", "all") and not a.nofigs and not (a.mode == "images" and os.environ.get("FIGS2", "1") == "1"):
+    if a.mode in ("images",) and not a.nofigs and not (a.mode == "images" and os.environ.get("FIGS2", "1") == "1"):
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
+    if a.mode in ("all", "notes"):   # the bot's normal path: Flow-style note (figures inline) + verbatim + questions + pictures
+        import figs2
+        embeds, plan, f2 = [], None, None
+        if not a.nofigs:
+            try:
+                plan = get_figplan(); f2 = figs2.build(plan["topics"], state, sys.modules[__name__])
+                for t, f in zip(plan["topics"], f2):
+                    if f: f = dict(f, _f2=True, caption=figs2.caption(t, f, sys.modules[__name__])); embeds.append((t, f))
+                    else: embeds.append((t, None))
+            except QuotaPause: raise
+            except Exception as e: print("figures failed, note goes out without them:", str(e)[:160], file=sys.stderr); embeds, plan, f2 = [], None, None
+        print("figures:", sum(1 for e in embeds if e[1]), flush=True)
+        if a.mode == "all":
+            to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
+            to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
+        to_pdf(render_notes(consolidate_chapters(get_notes()), "", embeds, merged=True, flow=True), out / f"{name}.notes.pdf")
+        if plan and f2:
+            ph, n = figs2.render(plan, f2, sys.modules[__name__])
+            if n: to_pdf(ph, out / f"{name}.pictures.pdf")
+        stage(4, "build"); print("done", [str(p) for p in out.glob("*.pdf")]); return
     if a.mode == "assembled":   # stage 4: ONE assembled note = radar + notes with stage-2 figures inline + questions/MCQs/key at the end
         import figs2
         plan = get_figplan(); f2 = figs2.build(plan["topics"], state, sys.modules[__name__]); embeds = []
