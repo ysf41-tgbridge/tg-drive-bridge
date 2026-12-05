@@ -778,9 +778,12 @@ Output strict JSON only:
 {"title": str, "questions": [{"id": "Q1", "question": str, "answer_heading": str, "answer_bullets": [str], "doctor_quote": str, "source_ts": "MM:SS"}]}'''
 
 GEM_TEXT = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash"]   # single project only (no @key rotation)
+_GEM_DEAD = {}
+
 def gemini_json(prompt, body, max_out=30000, think="medium"):
     """one call with the WHOLE transcript (long context): coherent notes, no per-block seams. Returns parsed JSON or raises."""
     last = None
+    if _GEM_DEAD.get("v"): raise RuntimeError("gemini text skipped: daily quota gone this run")   # lean: no minutes burned on calls that cannot succeed
     for m in GEM_TEXT:
         _sk = re.search(r"@(\d)$", m)
         if _sk and not KEYS.get(_sk.group(1)): continue
@@ -791,6 +794,7 @@ def gemini_json(prompt, body, max_out=30000, think="medium"):
             j = json.loads(t)
             if isinstance(j, list): j = j[0] if j else {}
             if isinstance(j, dict) and j: print("gemini text ok", m, flush=True); return j
+        except QuotaPause as e: _GEM_DEAD["v"] = True; last = f"{m} daily quota: {str(e)[:80]}"; print("gemini text: daily quota gone, skipping Gemini for the rest of this run", file=sys.stderr); break
         except Exception as e: last = f"{m} {str(e)[:100]}"; print("gemini text failed", last, file=sys.stderr)
     raise RuntimeError("gemini text failed: " + str(last))
 

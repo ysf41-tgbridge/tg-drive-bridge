@@ -43,7 +43,7 @@ concurrency:
 jobs:
   pull:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: anything to do?
@@ -116,7 +116,7 @@ jobs:
           PIN_V3: ${{ github.event.inputs.pin }}
           V3_NO_MODULE: ${{ github.event.inputs.fresh }}
           WIN_ENGINES: ${{ github.event.inputs.wine }}
-          GHM: ${{ github.event.inputs.ghm || '1' }}
+          GHM: ${{ github.event.inputs.ghm || '0' }}
           T1_TOPIC: ${{ github.event.inputs.topic }}
           GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGES: ${{ github.event.client_payload.images }}
