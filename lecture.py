@@ -1798,15 +1798,33 @@ MCQ_WIN_PROMPT = '''From this lecture window write 2 to 3 exam MCQs in ENGLISH O
 {"mcq": [{"q": str, "options": [str, str, str, str], "answer": 0, "why": str, "quote": str}]}   (answer = index 0-3 of the correct option)
 TRANSCRIPT WINDOW:
 '''
-def _wjson(prompt, tag, state, tries=2):
+def _wparse(r):
+    r = r.strip()
+    if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
+    j = json.loads(r)
+    return j[0] if isinstance(j, list) and j else j
+def _wengine(eng, prompt):
+    if eng == "gemini":
+        if os.environ.get("_GEM_DEAD"): raise RuntimeError("gemini off")
+        try: return gemini_json(prompt, "")
+        except Exception as e:
+            if "429" in str(e): os.environ["_GEM_DEAD"] = "1"
+            raise
+    if eng == "ghm": os.environ.setdefault("GHM", "1"); return _wparse(ghmodels_chat(prompt, True, 3500))
+    if eng.startswith("groq:"): return _wparse(_groq_chat_impl(prompt, True, 3500, eng[5:]))
+    if eng == "groq": return _wparse(groq_chat(prompt, as_json=True, max_out=3500))
+    raise RuntimeError("unknown engine " + eng)
+def _wjson(prompt, tag, state, tries=1):
+    """window JSON: engines tried in WIN_ENGINES order (default gemini, ghm, groq:openai/gpt-oss-120b, groq)"""
     last = None
-    for i in range(tries):
-        try:
-            r = groq_chat(prompt, as_json=True, max_out=3500).strip()
-            if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
-            j = json.loads(r)
-            return j[0] if isinstance(j, list) and j else j
-        except Exception as e: last = e; time.sleep(6)
+    for eng in (os.environ.get("WIN_ENGINES") or "gemini,ghm,groq:openai/gpt-oss-120b,groq").split(","):
+        for i in range(tries):
+            try:
+                j = _wengine(eng.strip(), prompt)
+                if isinstance(j, dict) and (j.get("chapters") or j.get("mcq") is not None):
+                    print(f"window {tag} ok via {eng}", flush=True); return j
+                last = f"{eng} empty"
+            except Exception as e: last = f"{eng} {str(e)[:80]}"; time.sleep(2)
     print("window json failed", tag, str(last)[:100], file=sys.stderr); return {}
 
 def _consolidate(chapters):
@@ -1851,13 +1869,13 @@ def notes_windowed(text, state):
     for n, b in enumerate(blocks):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
-        j = cached(state, "nwin5" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
+        j = cached(state, "nwin6" + hashlib.md5((pp + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
         else:   # coverage fix: a window that failed is never skipped; retry it as two half windows so no part of the lecture is lost
             print(f"window {n+1} failed: retrying as halves", flush=True)
             for k, hb in enumerate(split_lines(b, max(150, len(b.split()) // 2 + 20))):
                 p2 = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + hb
-                j2 = cached(state, "nwin5h" + hashlib.md5(p2.encode()).hexdigest(), lambda: _wjson(p2, f"notes{n+1}h{k+1}", state))
+                j2 = cached(state, "nwin6h" + hashlib.md5((p2 + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(p2, f"notes{n+1}h{k+1}", state))
                 if j2 and j2.get("chapters"): parts.append(j2)
                 else: print(f"window {n+1} half {k+1} still failed", flush=True)
     if not parts: raise RuntimeError("windowed notes produced nothing")
@@ -1975,6 +1993,43 @@ def _notes_words(d):
                 tb = t.get("table")
                 if tb: n += sum(len(str(c).split()) for r in (tb.get("rows") or []) for c in r)
     return n
+
+def _cov_tokens(t):
+    t = re.sub(r"\[\d+:\d+(?::\d+)?\]", " ", t)
+    toks = {w.lower()[:6] for w in re.findall(r"[A-Za-z][A-Za-z\-]{3,}", t)} | set(re.findall(r"\b\d+(?:[.,]\d+)?\b", t))
+    return toks - {"this", "that", "with", "from", "have", "what", "there", "which", "about", "inaudi", "transc", "excerp"}
+
+def coverage_gaps(d, text, seg_words=45, need=0.6):
+    """coverage rule (Yusuf 10:13): every transcript point must be in the note. Slice the transcript into ~45-word segments; a segment is covered when >= 60% of its English terms and numbers appear in the note. Returns (coverage, uncovered segment texts)."""
+    blob = json.dumps(d, ensure_ascii=False).lower()
+    nb = _cov_tokens(blob) | {w for w in re.findall(r"[a-z]{4,}", blob)}
+    segs = split_lines(text, seg_words); tot = cov = 0; gaps = []
+    for sg in segs:
+        tk = _cov_tokens(sg)
+        if len(tk) < 2: continue
+        tot += 1
+        hit = sum(1 for w in tk if w in nb or any(x.startswith(w) for x in ())) 
+        if hit / len(tk) >= need: cov += 1
+        else: gaps.append(sg)
+    return (cov / max(tot, 1)), gaps
+
+def fill_gaps(d, text, state, passes=2):
+    """regenerate note content only for uncovered transcript segments (with a little context), merge deterministically, re-check"""
+    for ps in range(passes):
+        cv, gaps = coverage_gaps(d, text)
+        print(f"coverage pass {ps}: {cv:.0%} of transcript segments covered, {len(gaps)} uncovered", flush=True)
+        if not gaps: break
+        txt = "\n".join(gaps); blocks = split_lines(txt, 260); new = []
+        for n, b in enumerate(blocks):
+            pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW (points still missing from the notes; write every point in it):\n" + b
+            j = cached(state, "ngap2" + hashlib.md5((pp + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(pp, f"gap{ps}.{n+1}", state))
+            if j and j.get("chapters"): new += j["chapters"]
+        if not new: break
+        d["chapters"] = _consolidate((d.get("chapters") or []) + [c for c in new if isinstance(c, dict)])
+        for i, ch in enumerate(d["chapters"], 1): ch["number"] = f"{i:02d}"
+    cv, gaps = coverage_gaps(d, text)
+    print(f"COVERAGE FINAL: {cv:.0%} of transcript segments covered, {len(gaps)} uncovered", flush=True)
+    return d
 
 def notes_guards(d, text, minutes):
     """thickness + English-term recall; returns (ok, report)"""
@@ -2116,12 +2171,14 @@ def main():
                     if d0 is not None: print("whole-transcript failed, keeping windowed notes:", str(e)[:100], flush=True); return d0
                     raise
             return llm_json(NOTES_PROMPT, text)
-        d = cached(state, "flow12"+h, mk)
+        d = cached(state, "flow14"+h+(os.environ.get("WIN_ENGINES") or ""), mk)
         d["title"] = title
         d = strip_unsupported_numbers(d, text)
-        d = cached(state, "flow12audit"+h, lambda: audit_notes(d, text))
+        d = cached(state, "flow14audit"+h+(os.environ.get("WIN_ENGINES") or ""), lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
         d = fix_notes_facts(d, text)
+        d = fill_gaps(d, text, state)
+        d = clean_bullets(d, state)
         okf, repf = notes_guards(d, text, total / 60)
         print(f"FINAL NOTES: {_notes_words(d)} words vs transcript {wcount} words ({_notes_words(d)*100//max(wcount,1)}%), guards ok={okf}", flush=True)
         return d

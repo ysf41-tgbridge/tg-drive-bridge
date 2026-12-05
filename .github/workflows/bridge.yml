@@ -22,6 +22,8 @@ on:
         required: false
       ghm:
         required: false
+      wine:
+        required: false
       v3:
         required: false
       fresh:
@@ -113,7 +115,8 @@ jobs:
           NO_FIXTURE: ${{ github.event.inputs.fresh }}
           PIN_V3: ${{ github.event.inputs.pin }}
           V3_NO_MODULE: ${{ github.event.inputs.fresh }}
-          GHM: ${{ github.event.inputs.ghm }}
+          WIN_ENGINES: ${{ github.event.inputs.wine }}
+          GHM: ${{ github.event.inputs.ghm || '1' }}
           T1_TOPIC: ${{ github.event.inputs.topic }}
           GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGES: ${{ github.event.client_payload.images }}
