@@ -30,7 +30,7 @@ def qa_doc(doc, generic=frozenset()):
                 if not (2 <= n <= 5): F.append(f"QA warn: caption not 2-5 words: {cap!r}")
                 topic = b.get("topic") or ""
                 if topic and cur_sub and not (_words(topic) - set(generic)) & (_words(cur_sub) | _words(ch.get("title", ""))):
-                    F.append(f"QA fix: figure '{cap}' under '{cur_sub}' does not match its topic '{topic}': moved to chapter end"); b = dict(b, _late=True)
+                    F.append(f"QA fix: figure '{cap}' under '{cur_sub}' does not match its topic '{topic}': dropped (a wrong figure is worse than none)"); continue
             out.append(b)
         late = [b for b in out if b.get("_late")]
         out = [b for b in out if not b.get("_late")] + late
