@@ -12,18 +12,19 @@ import html as _h
 
 def E(x): return _h.escape(str(x if x is not None else ""))
 
-CSS = """@page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:11pt;line-height:1.5;color:#1b1b1b}
+CSS = """@page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:11pt;line-height:1.5;color:#1b1b1b;margin:0}
 .banner{background:#0f766e;color:#fff;padding:14px 18px;border-radius:10px;font-size:20pt;font-weight:700;margin-bottom:12px}
 .meta{color:#555;font-size:9pt;margin-bottom:10px}
 .sec{background:#0f766e;color:#fff;padding:6px 12px;border-radius:8px;font-weight:700;margin:16px 0 18px;break-after:avoid}.sec b{opacity:.7;margin-right:8px}
-.topic{background:#e6f4f1;border-radius:14px;padding:3px 12px;font-weight:700;margin:18px 0 12px;display:inline-block;break-after:avoid}
-ul{margin:2px 0 6px 18px;padding:0}li{margin:2px 0}
-.box{border-radius:8px;padding:11px 16px 10px 13px;margin:7px 0;break-inside:avoid;border-left:3px solid}.box h6{margin:0 0 2px;font-size:8.5pt;letter-spacing:.06em}
+.topic{background:#e6f4f1;border-radius:14px;padding:3px 12px;font-weight:700;margin:10px 0 10px;display:inline-block;break-after:avoid}
+.sec+.topic,.sec+ul{margin-top:0}
+ul{margin:2px 0 6px 18px;padding:0}li{margin:2px 0;break-inside:avoid}
+.box{border-radius:8px;padding:10px 16px 8px 11px;margin:7px 0;break-inside:avoid;border-left:5px solid}.box h6{margin:0 0 2px;font-size:8.5pt;letter-spacing:.06em}
 .mcq{background:#f3ecff;border-color:#7c3aed}.imp{background:#fdecec;border-color:#dc2626}.wr{background:#fff4d6;border-color:#d97706}
 .tt{font-weight:700;margin:10px 0 4px;break-after:avoid}
-table{border-collapse:collapse;width:100%;margin:6px 0 8px;break-inside:avoid}th{background:#0f766e;color:#fff}th,td{border:1px solid #9bb;padding:7px;text-align:left;font-size:10pt;vertical-align:middle}
+table{border-collapse:collapse;width:100%;margin:0 0 8px;break-inside:avoid}th{background:#0f766e;color:#fff}th,td{border:1px solid #9bb;padding:4px 7px;text-align:left;font-size:10pt;vertical-align:middle}
 .chk{display:inline-block;background:#eef2ff;border:1px solid #818cf8;color:#3730a3;border-radius:6px;padding:0 6px;font-size:9pt}
-.pbrk{break-before:page}
+.pbrk{break-before:page;margin-top:0}
 .fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm}.cap{font-size:9.5pt;color:#333}
 """
 
