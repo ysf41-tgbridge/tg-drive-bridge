@@ -206,11 +206,24 @@ def vision_check(t, imgs, lv):
         print("  vision rate-limited: waiting for the window", flush=True)
     return None
 
+def pinned_cands(t):
+    import urllib.parse as up
+    return [{"src": "commons", "id": "pin:" + n, "title": n, "text": "", "svg": False, "_s": 9, "pinned": True, "url": "https://commons.wikimedia.org/wiki/Special:FilePath/" + up.quote(n.replace(" ", "_")) + "?width=1000"} for n in (t.get("pin") or [])]
+
 def prep_topic(t, state, lv):
-    cands = search_topic(t, state, lv)[:6]
+    if t.get("pin"):   # plates chosen by eye (labeled Gray/Commons plates, sex scope checked by hand); vision only vetoes
+        with ThreadPoolExecutor(3) as ex: return [i for i in ex.map(fetch_img, pinned_cands(t)) if i]
+    cands = search_topic(t, state, lv)[:10]
     with ThreadPoolExecutor(6) as ex: return [i for i in ex.map(fetch_img, cands) if i]
 
 def pick_from(t, allimgs, lv):
+    if allimgs and allimgs[0].get("pinned"):
+        for x in allimgs:
+            v = vision_check(t, [x], lv)
+            d = (v or {}).get(1) or {}
+            if v is not None and d.get("explicit"): print("  pinned vetoed by vision:", x["title"], flush=True); continue
+            print("  pick(pinned)", x["title"], "vision", "ok" if v is not None else "n/a", flush=True); return x | {"_credit": False}
+        return None
     ok = [x for x in allimgs if det_gate(x, t)]
     ok.sort(key=lambda x: x.get("_s", 0), reverse=True)
     for x in allimgs:

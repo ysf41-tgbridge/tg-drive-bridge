@@ -1,98 +1,150 @@
 [
-{
-"heading": "Male Urethra: Overall Course and Parts",
-"chapter": "Male Urethra",
-"why": "The male urethra runs from bladder neck to external meatus in four parts.",
-"embed_in_notes": false,
-"article": "Male urethra",
-"queries": [
-"male urethra sagittal section labeled diagram",
-"male pelvis sagittal section bladder prostate urethra labeled",
-"urethra male anatomy schematic"
-]
-},
-{
-"heading": "Membranous Urethra and Urogenital Diaphragm",
-"chapter": "Male Urethra",
-"why": "The membranous part is the narrowest part and passes through the external sphincter.",
-"embed_in_notes": false,
-"article": "Urethra",
-"queries": [
-"membranous urethra urogenital diaphragm labeled diagram",
-"external urethral sphincter membranous urethra diagram",
-"perineal membrane deep perineal pouch diagram"
-]
-},
-{
-"heading": "Narrowest and Widest Parts of the Male Urethra",
-"chapter": "Male Urethra",
-"why": "The narrowest sites are the external meatus and membranous part; the prostatic part is widest.",
-"embed_in_notes": false,
-"article": "Male urethra",
-"queries": [
-"urethra constrictions dilatations male diagram labeled",
-"male urethra narrowest part external meatus diagram",
-"bladder neck prostatic membranous urethra sagittal labeled"
-]
-},
-{
-"heading": "Bulbar Urethra and Perineal Membrane",
-"chapter": "Male Urethra",
-"why": "The spongy urethra begins at the bulb below the perineal membrane.",
-"embed_in_notes": false,
-"article": "Male urethra",
-"queries": [
-"urethra bulb perineal membrane diagram labeled",
-"bulbourethral gland urethra diagram labeled",
-"corpus spongiosum urethra cross section diagram"
-]
-},
-{
-"heading": "Urinary Bladder and Bladder Neck",
-"chapter": "Male Urethra",
-"why": "The urethra starts at the internal urethral orifice of the bladder.",
-"embed_in_notes": false,
-"article": "Urinary bladder",
-"queries": [
-"urinary bladder anatomy",
-"bladder neck internal urethral orifice",
-"bladder trigone ureters urethra"
-]
-},
-{
-"heading": "Prostate and Prostatic Urethra",
-"chapter": "Male Urethra",
-"why": "The prostatic urethra is the widest part with the urethral crest.",
-"article": "Prostate",
-"embed_in_notes": false,
-"queries": [
-"prostate gland anatomy",
-"prostatic urethra seminal colliculus",
-"prostate coronal section urethra"
-]
-},
-{
-"heading": "Female Urethra",
-"chapter": "Female Urethra",
-"why": "The female urethra is short, about 4 cm.",
-"article": "Female urethra",
-"embed_in_notes": false,
-"queries": [
-"female urethra anatomy",
-"female bladder urethra vagina sagittal",
-"female pelvis sagittal section"
-]
-},
-{
-"heading": "Pelvic Floor and Perineum",
-"chapter": "Male Urethra",
-"why": "The external sphincter and perineal membrane sit in the urogenital triangle.",
-"article": "Perineum",
-"embed_in_notes": false,
-"queries": [
-"perineum urogenital triangle",
-"pelvic floor muscles levator ani",
-"urogenital diaphragm perineal membrane"
-]
-}
+ {
+  "heading": "Male Urethra: Overall Course and Parts",
+  "chapter": "Male Urethra",
+  "why": "The male urethra runs from bladder neck to external meatus in four parts.",
+  "embed_in_notes": false,
+  "article": "Male urethra",
+  "queries": [
+   "male urethra sagittal section labeled diagram",
+   "male pelvis sagittal section bladder prostate urethra labeled",
+   "urethra male anatomy schematic"
+  ]
+ },
+ {
+  "heading": "Membranous Urethra and Urogenital Diaphragm",
+  "chapter": "Male Urethra",
+  "why": "The membranous part is the narrowest part and passes through the external sphincter.",
+  "embed_in_notes": false,
+  "article": "Urethra",
+  "queries": [
+   "membranous urethra urogenital diaphragm labeled diagram",
+   "external urethral sphincter membranous urethra diagram",
+   "perineal membrane deep perineal pouch diagram"
+  ]
+ },
+ {
+  "heading": "Narrowest and Widest Parts of the Male Urethra",
+  "chapter": "Male Urethra",
+  "why": "The narrowest sites are the external meatus and membranous part; the prostatic part is widest.",
+  "embed_in_notes": false,
+  "article": "Male urethra",
+  "queries": [
+   "urethra constrictions dilatations male diagram labeled",
+   "male urethra narrowest part external meatus diagram",
+   "bladder neck prostatic membranous urethra sagittal labeled"
+  ]
+ },
+ {
+  "heading": "Bulbar Urethra and Perineal Membrane",
+  "chapter": "Male Urethra",
+  "why": "The spongy urethra begins at the bulb below the perineal membrane.",
+  "embed_in_notes": false,
+  "article": "Male urethra",
+  "queries": [
+   "urethra bulb perineal membrane diagram labeled",
+   "bulbourethral gland urethra diagram labeled",
+   "corpus spongiosum urethra cross section diagram"
+  ]
+ },
+ {
+  "heading": "Urinary Bladder and Bladder Neck",
+  "chapter": "Male Urethra",
+  "why": "The urethra starts at the internal urethral orifice of the bladder.",
+  "embed_in_notes": false,
+  "article": "Urinary bladder",
+  "queries": [
+   "urinary bladder anatomy",
+   "bladder neck internal urethral orifice",
+   "bladder trigone ureters urethra"
+  ]
+ },
+ {
+  "heading": "Prostate and Prostatic Urethra",
+  "chapter": "Male Urethra",
+  "why": "The prostatic urethra is the widest part with the urethral crest.",
+  "article": "Prostate",
+  "embed_in_notes": false,
+  "queries": [
+   "prostate gland anatomy",
+   "prostatic urethra seminal colliculus",
+   "prostate coronal section urethra"
+  ]
+ },
+ {
+  "heading": "Female Urethra",
+  "chapter": "Female Urethra",
+  "why": "The female urethra is short, about 4 cm.",
+  "article": "Female urethra",
+  "embed_in_notes": false,
+  "queries": [
+   "female urethra anatomy",
+   "female bladder urethra vagina sagittal",
+   "female pelvis sagittal section"
+  ]
+ },
+ {
+  "heading": "Pelvic Floor and Perineum",
+  "chapter": "Male Urethra",
+  "why": "The external sphincter and perineal membrane sit in the urogenital triangle.",
+  "article": "Perineum",
+  "embed_in_notes": false,
+  "queries": [
+   "perineum urogenital triangle",
+   "pelvic floor muscles levator ani",
+   "urogenital diaphragm perineal membrane"
+  ]
+ },
+ {
+  "heading": "Membranous Urethra and Prostatic Urethra Opened",
+  "chapter": "Male Urethra",
+  "why": "The membranous part is the narrow part below the prostatic urethra.",
+  "embed_in_notes": false,
+  "article": "Urethra",
+  "queries": [
+   "membranous urethra and prostatic urethra opened"
+  ],
+  "pin": [
+   "Gray1142.png"
+  ]
+ },
+ {
+  "heading": "Male Pelvic Floor and Levator Ani",
+  "chapter": "Male Urethra",
+  "why": "The membranous urethra lies in the pelvic floor (perineal membrane).",
+  "embed_in_notes": false,
+  "article": "Urethra",
+  "queries": [
+   "male pelvic floor and levator ani"
+  ],
+  "pin": [
+   "Gray404.png"
+  ]
+ },
+ {
+  "heading": "Pelvic Floor from Above",
+  "chapter": "Male Urethra",
+  "why": "The pelvic floor (pelvic diaphragm) seen from above with the levator ani.",
+  "embed_in_notes": false,
+  "article": "Urethra",
+  "queries": [
+   "pelvic floor from above"
+  ],
+  "pin": [
+   "Grant 1962 209.png"
+  ]
+ },
+ {
+  "heading": "Female Pelvis Sagittal Section",
+  "chapter": "Female Urethra",
+  "why": "The female urethra runs from the bladder neck to the vaginal vestibule.",
+  "embed_in_notes": false,
+  "article": "Urethra",
+  "queries": [
+   "female pelvis sagittal section"
+  ],
+  "pin": [
+   "Gray1138.png"
+  ]
+ }
 ]
