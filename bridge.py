@@ -117,6 +117,44 @@ def say(chat_id, text):
         log("say failed", e)
 
 
+def pdf_words(f):
+    try:
+        t = subprocess.run(["pdftotext", f, "-"], capture_output=True, text=True, timeout=60).stdout
+        return len(t.split())
+    except Exception: return 0
+
+
+def pdf_images(f):
+    try:
+        out = subprocess.run(["pdfimages", "-list", f], capture_output=True, text=True, timeout=60).stdout.strip().splitlines()
+        return max(0, len(out) - 2)
+    except Exception: return 0
+
+
+def audio_secs(path):
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60)
+        return int(float(r.stdout.strip()))
+    except Exception: return 0
+
+
+def flow_caption(kind, secs, f, title=""):
+    """captions copied word for word from @flowaubot's finished messages"""
+    mm = f"{secs // 60:02d}:{secs % 60:02d}" if secs else "--:--"
+    if kind == "notes":
+        n = pdf_words(f); img = "مفعّلة ✅" if os.environ.get("IMAGES") != "0" else "مقفولة ❌"
+        return (f"✅ المذكرة جاهزة!\n\n⏱️ مدة التسجيل: {mm} دقيقة\n📝 الكلمات: {n:,}\n🖼️ الصور: {img}\n\n📄 في المذكرة:\n"
+                "• ترتيب واضح (فصل ← موضوع ← موضوع فرعي).\n• جداول للمقارنات والتصنيفات.\n• صناديق MCQ POINT و IMPORTANT جنب المعلومة.")
+    if kind == "verbatim":
+        return f"✅ التفريغ الحرفي جاهز!\n\n⏱️ مدة التسجيل: {mm}\n📝 الكلمات: {pdf_words(f):,}"
+    if kind == "questions":
+        return "📑 الأسئلة المهمة اللي الدكتور ركّز عليها"
+    if kind == "pictures":
+        return f"🖼️ {title} — {pdf_images(f)} صورة"
+    return KIND_LABEL.get(kind, kind)
+
+
+
 def send_pdf(chat_id, path, caption):
     for _ in range(3):
         try:
@@ -203,7 +241,7 @@ def tg(method, **data):
         log(method, "failed", e); return None
 
 
-USTAGES = ["استلام وتجهيز الملف", "تجهيز الصوت", "التفريغ", "الملاحظات والأسئلة", "تنسيق وإرسال الملفات"]   # Fable 4.2: five user-facing stages
+USTAGES = ["🎧 تجهيز الصوت", "🧹 تنقية وتحسين الصوت", "✍️ التفريغ والتحليل", "🧠 تنظيم المحتوى", "📄 تجهيز الملف"]   # exact @flowaubot stages (seen live Dec 5)
 W0, W1, W2, W3 = 10, 20, 65, 85   # stage weight boundaries (Fable 4.3: download 10, audio 10, transcribe 45, content 20, pdf+delivery 15)
 
 
@@ -229,25 +267,36 @@ def job_completed(msg_id):
 
 
 class Progress:
-    """one message, edited in place (Fable 4.2); edits throttled: stage change, >=3% delta, or >=8s since last edit (Fable 4.3, Telegram rate limits)"""
+    """exact clone of the @flowaubot progress message: one message, edited in place, deleted when the file is sent"""
     def __init__(self, chat_id):
         self.chat_id, self.last, self.t0 = chat_id, None, time.time()
-        self.stage, self.pct, self.tedit = 0, 0, 0.0
-        m = tg("sendMessage", chat_id=chat_id, text="جاري تجهيز المحاضرة\n" + bar(0))
-        self.mid = (m or {}).get("message_id")
+        self.stage, self.pct, self.tedit, self.k = 0, 0, 0.0, 0
+        self.mid = None
+        self._render(0, 0)
+
+    def _text(self, n, pct):
+        dots = " •" * (1 + self.k % 3)
+        return "⏳ جاري التجهيز" + dots + "\n" + bar(pct) + "\n" + "\n".join(("✅ " if i < n else ("🔄 " if i == n else "⬜ ")) + st for i, st in enumerate(USTAGES)) + "\n⏱️ المحاضرات الطويلة بتاخد شوية وقت، هيوصلك الملف أول ما يخلص."
+
+    def _render(self, n, pct):
+        txt = self._text(n, pct)
+        if self.mid is None:
+            m = tg("sendMessage", chat_id=self.chat_id, text=txt); self.mid = (m or {}).get("message_id"); self.last = txt
+        elif txt != self.last:
+            tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=txt); self.last = txt
 
     def update(self, n, pct, label=""):
         self.stage, self.pct = n, pct
         now = time.time()
-        if self.last is not None and not (pct - (self.last_pct or 0) >= 3 or now - self.tedit >= 8 or getattr(self, "last_stage", None) != n): return
+        if self.last is not None and not (pct - (getattr(self, "last_pct", 0) or 0) >= 3 or now - self.tedit >= 8 or getattr(self, "last_stage", None) != n): return
         self.last_stage, self.last_pct, self.tedit = n, pct, now
-        el = int(now - self.t0)
-        txt = "جاري تجهيز المحاضرة\n" + bar(pct) + "\n" + "\n".join(("✅ " if i < n else ("🔄 " if i == n else "▫️ ")) + st for i, st in enumerate(USTAGES)) + (f"\n{label}" if label else "") + f"\n⏱ {el//60:02d}:{el%60:02d}"
-        if self.mid and txt != self.last:
-            tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=txt); self.last = txt
+        self.k += 1
+        self._render(n, pct)
 
-    def done(self, text):
-        if self.mid: tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=text)
+    def done(self, text, ok=True):
+        if not self.mid: return
+        if ok: tg("deleteMessage", chat_id=self.chat_id, message_id=self.mid)   # Flow leaves no progress message behind after the file arrives
+        else: tg("editMessageText", chat_id=self.chat_id, message_id=self.mid, text=text)
 
 
 def run_lecture(args, chat_id, env, msg_id=None):
@@ -270,7 +319,7 @@ def run_lecture(args, chat_id, env, msg_id=None):
         m = re.match(r"STAGE (\d) (\S+)\s*(.*)", line.strip())
         if m: mirror(int(m.group(1)), (m.group(2) + " " + m.group(3)).strip())
     p.wait()
-    prog.done("تم. الملفات وصلت ✅" if p.returncode == 0 else ("وقفت مؤقتا عند الحد المجاني اليومي. اللي اتعمل محفوظ وهكمل لوحدي." if p.returncode == 75 else "حصلت مشكلة."))
+    prog.done("وقفت مؤقتا عند الحد المجاني اليومي. اللي اتعمل محفوظ وهكمل لوحدي." if p.returncode == 75 else "حصلت مشكلة.", ok=(p.returncode == 0))
     return p.returncode
 
 
@@ -299,7 +348,12 @@ def run_transcribe(path, name, chat_id, msg_id, mode):
         except Exception as e: log("drive upload failed", e); ok = False
     stash_pdfs(msg_id, pdfs)
     kinds = [k for k, _ in KINDS if any(f.endswith("." + k + ".pdf") for f in pdfs)]
-    ok = send_keyboard(chat_id, msg_id, title, kinds) and ok
+    want = [mode] if mode in ("notes", "verbatim", "questions") else [k for k in kinds if k != "pictures"]   # Flow: the tapped button gives its one file
+    secs = audio_secs(path)
+    for k in want:
+        fp = next((f for f in pdfs if f.endswith("." + k + ".pdf")), None)
+        if fp: ok = send_pdf(chat_id, fp, flow_caption(k, secs, fp, title)) and ok
+        else: ok = False
     jobstate(chat_id, msg_id, "completed" if ok else "failed_retryable", 5, 100 if ok else W3)
     return "done" if ok else "failed"
 
@@ -312,7 +366,7 @@ def run_pictures(name, chat_id):
     if rc == 3: say(chat_id, "ملقيتش صور مناسبة للاسم ده. جرب اسم تاني أو بالإنجليزي."); return 0
     if rc != 0: say(chat_id, "حصلت مشكلة في جلب الصور."); return 1
     f = os.path.join(out, "pictures.pdf")
-    return 0 if send_pdf(chat_id, f, f"صور على المحاضرة - {name}") else 1
+    return 0 if send_pdf(chat_id, f, flow_caption("pictures", 0, f, name)) else 1
 
 
 def queue_add(chat_id, msg_id, mode):
