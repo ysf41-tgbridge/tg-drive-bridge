@@ -8,19 +8,21 @@ import html as _h
 
 def E(x): return _h.escape(str(x if x is not None else ""))
 
-CSS = """@page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:11pt;line-height:1.5;color:#1b1b1b;margin:0}
-.banner{background:#0f766e;color:#fff;padding:7px;border-radius:12px;margin-bottom:16px}.banner div{border:2px dashed rgba(255,255,255,.75);border-radius:8px;padding:14px 18px;font-size:20pt;font-weight:700;font-style:italic;text-align:center}
-.sec{display:flex;align-items:stretch;margin:18px 0 12px;break-after:avoid}.sec .n{background:#0f766e;color:#fff;font-size:20pt;font-weight:700;font-style:italic;width:46px;text-align:center;border-radius:8px 0 0 8px;line-height:1.5}.sec .t{background:#d9f0ec;color:#0f766e;font-weight:700;font-style:italic;font-size:14pt;flex:1;padding:6px 14px;border-radius:0 8px 8px 0}
-.topic{background:#115e59;color:#fff;border-radius:14px;padding:3px 14px;font-weight:700;margin:12px 0 8px;display:inline-block;break-after:avoid}
-.sub{color:#0f766e;font-style:italic;font-weight:700;text-decoration:underline;margin:10px 0 4px;break-after:avoid}.sub:before{content:"\\25C6";font-size:8pt;margin-right:6px;text-decoration:none;display:inline-block}
-ul{margin:2px 0 6px 18px;padding:0;list-style:none}li{margin:2px 0;break-inside:avoid;position:relative}li:before{content:"";position:absolute;left:-14px;top:.55em;width:6px;height:6px;border-radius:50%;background:#0f766e}
-.box{border-radius:8px;margin:8px 0;break-inside:avoid;overflow:hidden}.box h6{margin:0;padding:3px 12px;font-size:9pt;letter-spacing:.06em;color:#fff}.box p{margin:0;padding:7px 12px}
-.mcq{background:#ece9fb;border:1px solid #4338ca}.mcq h6{background:#3730a3}.imp{background:#fdeaea;border:1px solid #b91c1c}.imp h6{background:#991b1b}
-.tt{font-weight:700;margin:10px 0 4px;break-after:avoid}
-table{border-collapse:collapse;width:100%;margin:0 0 8px;break-inside:avoid}th{background:#e6edf3;color:#1b1b1b;font-weight:700}th,td{border:1px solid #cbd5e1;padding:4px 7px;text-align:left;font-size:10pt;vertical-align:middle}td:first-child{font-weight:700}
+CSS = """@page{size:A4;margin:45px 30px}*{box-sizing:border-box}body{font-family:'Noto Sans','DejaVu Sans',sans-serif;font-size:16px;line-height:1.7;color:#23312F;margin:0}
+.banner{background:#3A93A0;border-radius:12px;padding:7px;margin:0 0 21px}.banner div{border:2px dashed rgba(255,255,255,.6);border-radius:5px;padding:14px 21px;font-size:26.4px;line-height:1.3;font-weight:700;font-style:italic;color:#fff}
+.sec{display:flex;height:105px;margin:21px 0 24px;border-radius:12px;overflow:hidden;background:#D6E8EA;break-after:avoid;break-inside:avoid}.sec .n{background:#3A93A0;color:#fff;font-size:44.8px;font-weight:700;font-style:italic;width:101px;display:flex;align-items:center;justify-content:center}.sec .t{color:#2B6F79;font-weight:700;font-style:italic;font-size:20px;flex:1;padding-left:20px;display:flex;align-items:center}
+.topic{background:#256B77;color:#fff;border-radius:21px;height:42px;line-height:42px;padding:0 24px;font-weight:700;font-size:19.2px;margin:28px 0 16px;display:inline-block;break-after:avoid}
+.sub{color:#2B6F79;font-style:italic;font-weight:700;font-size:16.95px;margin:14px 0 10px 24px;display:block;break-after:avoid}.sub span{border-bottom:2px solid #3A93A0}.sub:before{content:"\\2756";color:#3A93A0;font-size:12px;font-style:normal;margin-right:7px}
+ul{margin:2px 0 8px 24px;padding:0;list-style:none}li{margin:3px 0;break-inside:avoid;position:relative;padding-left:3px}li:before{content:"";position:absolute;left:-16px;top:.72em;width:6px;height:6px;border-radius:50%;background:#3A93A0}
+.box{border-radius:10px;margin:14px 0 14px 24px;break-inside:avoid;overflow:hidden}.box h6{margin:0;padding:6px 14px 5px;font-size:13.6px;line-height:1.5;font-style:italic;letter-spacing:.04em;color:#fff}.box p{margin:0;padding:14px 14px 12px}
+.mcq{background:#E9E7F6}.mcq h6{background:#4B45A3}.imp{background:#FBE5E3}.imp h6{background:#B0382F}
+.tt{font-weight:700;margin:12px 0 6px 24px;break-after:avoid}
+table{border-collapse:collapse;width:calc(100% - 24px);margin:6px 0 12px 24px;break-inside:avoid}th{background:#D6E8EA;color:#2B6F79;font-weight:700}th,td{border:1px solid #C9DCDE;padding:9px 10px;text-align:left;font-size:14.88px;line-height:1.7;vertical-align:top}td:first-child{font-weight:700}
 .pbrk{break-before:page;margin-top:0}
-.row{border-radius:8px;padding:7px 12px 7px 14px;margin:6px 0;break-inside:avoid;border-left:5px solid}.row.mcq{background:#ece9fb;border-color:#3730a3}.row.imp{background:#fdeaea;border-color:#991b1b}
-.fig{margin:8px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:95mm}.cap{font-size:9pt;color:#666}
+.leg{font-size:13.6px;color:#5D6C69;margin:0 0 8px}.leg i{display:inline-block;width:0;height:0;border-left:8px solid;border-top:5px solid transparent;border-bottom:5px solid transparent;margin-right:5px}
+.row{border-radius:8px;padding:10px 14px 10px 40px;margin:0 0 6px;break-inside:avoid;position:relative}.row:before{content:"";position:absolute;left:12px;top:17px;border-left:9px solid;border-top:6px solid transparent;border-bottom:6px solid transparent}
+.row.mcq{background:#E9E7F6}.row.mcq:before{border-left-color:#4B45A3}.row.imp{background:#FBE5E3}.row.imp:before{border-left-color:#B0382F}
+.fig{margin:12px 0;text-align:center;break-inside:avoid}.fig img{max-width:78%;max-height:100mm}.cap{font-size:11.52px;color:#9AA0A6;margin-top:6px}
 """
 
 _KIND = {"written": ("mcq", "MCQ POINT"), "mcq": ("mcq", "MCQ POINT"), "important": ("imp", "IMPORTANT"), "priority": ("imp", "IMPORTANT")}
@@ -28,7 +30,7 @@ _KIND = {"written": ("mcq", "MCQ POINT"), "mcq": ("mcq", "MCQ POINT"), "importan
 def banner(title): return f"<div class=banner><div>{E(title)}</div></div>"
 def section(n, title, star=False): return f"<div class='sec{' pbrk' if star else ''}'><div class=n>{'&#9733;' if star else f'{n:02d}'}</div><div class=t>{E(title)}</div></div>"
 def pill(t): return f"<div class=topic>{E(t)}</div>"
-def sub(t): return f"<div class=sub>{E(t)}</div>"
+def sub(t): return f"<div class=sub><span>{E(t)}</span></div>"
 def bullets(items): return "<ul>" + "".join(f"<li>{E(i)}</li>" for i in items if i) + "</ul>" if items else ""
 def callout(kind, items):
     cls, lab = _KIND.get(kind, _KIND["important"])
@@ -54,7 +56,7 @@ def render_flow(doc, css_extra=""):
         h += section(n, ch["title"]); n += 1
         h += "".join(block(b) for b in ch.get("blocks") or [])
     if doc.get("summary"):
-        h += section(0, "Important Notes", star=True)
+        h += section(0, "Important Notes", star=True) + "<div class=leg><i style='border-left-color:#4B45A3'></i>MCQ point &nbsp;&nbsp; <i style='border-left-color:#B0382F'></i>Important</div>"
         for k, it in doc["summary"]:
             cls = _KIND.get(k, _KIND["important"])[0]
             h += f"<div class='row {cls}'>{E(it)}</div>"
