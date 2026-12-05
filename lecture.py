@@ -2120,7 +2120,7 @@ def main():
             if f: f = dict(f, _f2=True, caption=figs2.caption(t, f, sys.modules[__name__])); embeds.append((t, f))
             else: embeds.append((t, None))
         print("assembled figures:", sum(1 for e in embeds if e[1]), flush=True)
-        to_pdf(render_notes(consolidate_chapters(get_notes()), f"Duration {max(1, round(total/60))} min", embeds, merged=True, flow=True), out / f"{name}.assembled.pdf")   # Flow layout, no question pages (Yusuf 06:12)
+        to_pdf(render_notes(consolidate_chapters(get_notes()), f"Duration {max(1, int(total)//60)} min", embeds, merged=True, flow=True), out / f"{name}.assembled.pdf")   # Flow layout, no question pages (Yusuf 06:12)
         print("done assembled"); return
     if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
