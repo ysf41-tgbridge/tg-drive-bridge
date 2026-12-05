@@ -1031,7 +1031,8 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
             _seenf.add(e[1]["title"]); embs.append(e)
     chapters, summary = [], []
     def figblock(e): return {"type": "figure", "b64": e[1]["b64"], "mime": e[1]["mime"], "caption": e[1]["caption"]}
-    for ch in d.get("chapters") or []:
+    slots = []   # (chapter index, insert position in that chapter's blocks, chapter title, subsection heading)
+    for ci, ch in enumerate(d.get("chapters") or []):
         blocks = []
         for s in ch.get("sections") or []:
             if s.get("pill_title"): blocks.append({"type": "pill", "text": s["pill_title"]})
@@ -1046,18 +1047,28 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
                         summary.append((kind, it)); blocks.append({"type": "callout", "kind": kind, "items": [it]})
                 tb = t.get("table")
                 if tb: blocks.append({"type": "table", "title": t.get("heading", ""), "headers": tb.get("headers") or tb.get("columns") or [], "rows": tb.get("rows") or []})
-                best = None
-                for e in list(embs):
-                    if _fig_sex_clash(e, ch.get("title", ""), t.get("heading", "")): continue
-                    ov = _dws(e[0].get("heading", "")) & _dws(t.get("heading", ""))
-                    if ov and (not best or len(ov) > best[0]): best = (len(ov), e)
-                if best: blocks.append(figblock(best[1])); embs.remove(best[1])
+                slots.append((ci, len(blocks), ch.get("title", ""), t.get("heading", "")))
+        chapters.append({"title": ch.get("title", ""), "blocks": blocks})
+    # each figure goes under the ONE subsection it illustrates best (global choice, not first come); a shared first keyword of the figure heading breaks ties
+    placed = {}
+    for e in list(embs):
+        fw = [w for w in re.findall(r"[a-z]{4,}", (e[0].get("heading", "")).lower()) if w not in FIGGEN]
+        best = None
+        for (ci, pos, ctitle, sh) in slots:
+            if _fig_sex_clash(e, ctitle, sh): continue
+            ov = _dws(e[0].get("heading", "")) & _dws(sh)
+            if not ov: continue
+            sc = len(ov) + (0.5 if fw and fw[0] in ov else 0) + (0.25 if (str(e[0].get("chapter", "")).strip().lower() in ctitle.lower() and ctitle) else 0)
+            if not best or sc > best[0]: best = (sc, ci, pos)
+        if best: placed.setdefault(best[1], []).append((best[2], e)); embs.remove(e)
+    for ci, items in placed.items():
+        for pos, e in sorted(items, key=lambda x: -x[0]): chapters[ci]["blocks"].insert(pos, figblock(e))
+    for ci, ch in enumerate(d.get("chapters") or []):
         for e in list(embs):
             if _fig_sex_clash(e, ch.get("title", ""), ""): continue
             _a, _b = str(e[0].get("chapter", "")).strip().lower(), str(ch.get("title", "")).strip().lower()
             if (_a and _b and (_a in _b or _b in _a)) or _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")):
-                blocks.append(figblock(e)); embs.remove(e)
-        chapters.append({"title": ch.get("title", ""), "blocks": blocks})
+                chapters[ci]["blocks"].append(figblock(e)); embs.remove(e)
     doc = {"title": d["title"], "chapters": chapters, "summary": summary}
     return ft.render_flow(doc)
 

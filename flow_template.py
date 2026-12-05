@@ -12,7 +12,7 @@ _STOP = set("the a an of and or in on at to by from with is are was as its their
 class _TermRx:
     def finditer(self, x):
         import re
-        ws = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[A-Za-z][A-Za-z'-]*", x)]
+        ws = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[A-Za-z0-9][A-Za-z0-9'-]*", x)]
         out, i = [], 0
         class M:
             def __init__(s, a, b): s.a, s.b = a, b
@@ -21,9 +21,9 @@ class _TermRx:
             def group(s, n): return x[s.a:s.b]
         while i < len(ws):
             w = ws[i][0].lower()
-            if w in _NOUN:
+            if w in _NOUN and not ws[i][0][0].isdigit():
                 j = i
-                while j > 0 and i - j < 2 and ws[j-1][0].lower() not in _STOP and ws[j-1][0].lower() not in _NOUN and x[ws[j-1][2]:ws[j][1]].strip() == "": j -= 1
+                while j > 0 and i - j < 2 and ws[j-1][0].lower() not in _STOP and not ws[j-1][0][0].isdigit() and ws[j-1][0].lower() not in _NOUN and x[ws[j-1][2]:ws[j][1]].strip() == "": j -= 1
                 if j < i or w in _BARE_OK: out.append(M(ws[j][1], ws[i][2]))
             i += 1
         return out
