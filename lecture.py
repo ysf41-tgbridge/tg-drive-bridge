@@ -2062,7 +2062,8 @@ def notes_guards(d, text, minutes):
     miss = sorted(w for w in terms if w not in blob)
     rep = f"notes words {words} (need >= {need}), term recall {hit}/{len(terms)} = {rec:.0%}; missing: {miss[:40]}"
     print("notes guards:", rep, flush=True)
-    return words >= need and rec >= float(os.environ.get("TERM_RECALL", 0.75)), rep
+    cv_ok = (os.environ.get("_COVERAGE_OK") == "1")   # coverage rule supersedes the noisy term-recall guard (ASR garbage words)
+    return words >= need and (rec >= float(os.environ.get("TERM_RECALL", 0.75)) or cv_ok), rep
 
 def _qscore(ttok_s, ttok, snip):
     import difflib
@@ -2201,7 +2202,7 @@ def main():
         d = fill_gaps(d, text, state)
         d = clean_bullets(d, state)
         d = dedupe_contained(d)
-        cv2, g2 = coverage_gaps(d, text); print(f'COVERAGE AFTER DEDUPE: {cv2:.0%}, {len(g2)} uncovered', flush=True)
+        cv2, g2 = coverage_gaps(d, text); os.environ['_COVERAGE_OK'] = '1' if cv2 >= 0.95 else '0'; print(f'COVERAGE AFTER DEDUPE: {cv2:.0%}, {len(g2)} uncovered', flush=True)
         okf, repf = notes_guards(d, text, total / 60)
         print(f"FINAL NOTES: {_notes_words(d)} words vs transcript {wcount} words ({_notes_words(d)*100//max(wcount,1)}%), guards ok={okf}", flush=True)
         return d

@@ -131,6 +131,7 @@ jobs:
           name: lab-out
           path: |
             tout/lab/*.pdf
+            tout/*/*.pdf
             tout/lab/*.txt
             tout/lab/*.json
           if-no-files-found: ignore
