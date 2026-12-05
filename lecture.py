@@ -1030,7 +1030,7 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
         if e[1] and (merged or e[0].get("embed_in_notes")) and e[1]["title"] not in _seenf:
             _seenf.add(e[1]["title"]); embs.append(e)
     chapters, summary = [], []
-    def figblock(e): return {"type": "figure", "b64": e[1]["b64"], "mime": e[1]["mime"], "caption": e[1]["caption"]}
+    def figblock(e): return {"type": "figure", "b64": e[1]["b64"], "mime": e[1]["mime"], "caption": e[1]["caption"], "title": e[1].get("title", ""), "topic": e[0].get("heading", "")}
     slots = []   # (chapter index, insert position in that chapter's blocks, chapter title, subsection heading)
     for ci, ch in enumerate(d.get("chapters") or []):
         blocks = []
@@ -1070,7 +1070,14 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
             if (_a and _b and (_a in _b or _b in _a)) or _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")):
                 chapters[ci]["blocks"].append(figblock(e)); embs.remove(e)
     doc = {"title": d["title"], "chapters": chapters, "summary": summary}
-    return ft.render_flow(doc)
+    import notes_qa
+    doc, qf = notes_qa.qa_doc(doc, FIGGEN)
+    html_out = ft.render_flow(doc)
+    qf += notes_qa.qa_html(html_out)
+    if any("splits a word" in x for x in qf): html_out = notes_qa.fix_split_markup(html_out); qf.append("QA fix: unwrapped bold that split a word"); qf += [x for x in notes_qa.qa_html(html_out) if "splits a word" in x]
+    for x in qf: print(x, flush=True)
+    print(f"QA doc: {len(qf)} finding(s)", flush=True)
+    return html_out
 
 def _render_notes_old(d, meta, embeds=None, tail="", merged=False):
     h = f"<div class=banner>{E(d['title'])}</div><div class=meta>{E(meta)}</div>" + radar_html(d.get("radar"))
@@ -2138,6 +2145,7 @@ def main():
             to_pdf(render_verbatim(text, title, meta), out / f"{name}.verbatim.pdf")
             to_pdf(render_questions(get_questions(), meta), out / f"{name}.questions.pdf")
         to_pdf(render_notes(consolidate_chapters(get_notes()), "", embeds, merged=True, flow=True), out / f"{name}.notes.pdf")
+        import notes_qa; [print(x, flush=True) for x in notes_qa.qa_pdf(out / f"{name}.notes.pdf")]
         if plan and f2:
             ph, n = figs2.render(plan, f2, sys.modules[__name__])
             if n: to_pdf(ph, out / f"{name}.pictures.pdf")
