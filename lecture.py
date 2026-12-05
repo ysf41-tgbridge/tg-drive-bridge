@@ -1052,7 +1052,8 @@ def render_notes(d, meta, embeds=None, tail="", merged=False):
                 if best: h += fig_html(best[1][1], best[1][0].get('why', '') if merged else ''); embs.remove(best[1])
         for e in list(embs):   # chapter-level fallback: figure belongs to this chapter but matched no subsection
             if _fig_sex_clash(e, ch.get("title", ""), ""): continue
-            if _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
+            _a, _b = str(e[0].get("chapter", "")).strip().lower(), str(ch.get("title", "")).strip().lower()
+            if (_a and _b and (_a in _b or _b in _a)) or _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")) or _dws(e[0].get("chapter", "")) & _dws(ch.get("title", "")):
                 h += fig_html(e[1], e[0].get('why', '') if merged else ''); embs.remove(e)
     for e in embs:   # merged mode: a figure that matched no heading still goes in, under its own topic title
         if merged and not _fig_sex_clash(e, "", ""): h += f"<div class=sec><b>&#10070;</b>{E(e[0].get('heading',''))}</div>" + fig_html(e[1], e[0].get('why', ''))
