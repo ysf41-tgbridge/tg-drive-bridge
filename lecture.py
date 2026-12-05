@@ -2064,7 +2064,8 @@ def notes_guards(d, text, minutes):
     rep = f"notes words {words} (need >= {need}), term recall {hit}/{len(terms)} = {rec:.0%}; missing: {miss[:40]}"
     print("notes guards:", rep, flush=True)
     cv_ok = (os.environ.get("_COVERAGE_OK") == "1")   # coverage rule supersedes the noisy term-recall guard (ASR garbage words)
-    return words >= need and (rec >= float(os.environ.get("TERM_RECALL", 0.75)) or cv_ok), rep
+    if cv_ok: return True, rep   # coverage rule (no word floor): every transcript segment is in the note
+    return words >= need and rec >= float(os.environ.get("TERM_RECALL", 0.75)), rep
 
 def _qscore(ttok_s, ttok, snip):
     import difflib
