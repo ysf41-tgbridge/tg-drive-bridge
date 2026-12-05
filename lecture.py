@@ -1815,9 +1815,9 @@ def _wengine(eng, prompt):
     if eng == "groq": return _wparse(groq_chat(prompt, as_json=True, max_out=3500))
     raise RuntimeError("unknown engine " + eng)
 def _wjson(prompt, tag, state, tries=1):
-    """window JSON: engines tried in WIN_ENGINES order (default gemini, ghm, groq:openai/gpt-oss-120b, groq)"""
+    """window JSON: engines tried in WIN_ENGINES order (default gemini, groq:openai/gpt-oss-120b, groq)"""
     last = None
-    for eng in (os.environ.get("WIN_ENGINES") or "gemini,ghm,groq:openai/gpt-oss-120b,groq").split(","):
+    for eng in (os.environ.get("WIN_ENGINES") or "gemini,groq:openai/gpt-oss-120b,groq").split(","):
         for i in range(tries):
             try:
                 j = _wengine(eng.strip(), prompt)
@@ -2031,6 +2031,27 @@ def fill_gaps(d, text, state, passes=2):
     print(f"COVERAGE FINAL: {cv:.0%} of transcript segments covered, {len(gaps)} uncovered", flush=True)
     return d
 
+def dedupe_contained(d):
+    """within one subsection, drop a bullet whose words are >= 80% contained in another (longer or equal) bullet of the same subsection: no new text, only removes repeats"""
+    n = 0
+    for ch in d.get("chapters") or []:
+        for sc in ch.get("sections") or []:
+            for t in sc.get("subsections") or []:
+                bl = t.get("bullets") or []
+                tx = [(b["text"] if isinstance(b, dict) else str(b)) for b in bl]
+                toks = [set(re.findall(r"[a-z0-9]+", re.sub(r"^(location|features?|openings?(/relations)?|sphincter/clinical|clinical|description|function|length|dimensions)\s*:", "", x.lower()))) for x in tx]
+                keep = []
+                for i, b in enumerate(bl):
+                    drop = False
+                    for j in range(len(bl)):
+                        if i == j or not toks[i]: continue
+                        if len(toks[i] & toks[j]) / len(toks[i]) >= 0.8 and (len(toks[j]) > len(toks[i]) or (len(toks[j]) == len(toks[i]) and j < i)): drop = True; break
+                    if drop: n += 1
+                    else: keep.append(b)
+                t["bullets"] = keep
+    print(f"dedupe_contained: {n} repeated bullets dropped", flush=True)
+    return d
+
 def notes_guards(d, text, minutes):
     """thickness + English-term recall; returns (ok, report)"""
     words = _notes_words(d); need = int(minutes * float(os.environ.get("NOTES_WPM", 42)))
@@ -2179,6 +2200,8 @@ def main():
         d = fix_notes_facts(d, text)
         d = fill_gaps(d, text, state)
         d = clean_bullets(d, state)
+        d = dedupe_contained(d)
+        cv2, g2 = coverage_gaps(d, text); print(f'COVERAGE AFTER DEDUPE: {cv2:.0%}, {len(g2)} uncovered', flush=True)
         okf, repf = notes_guards(d, text, total / 60)
         print(f"FINAL NOTES: {_notes_words(d)} words vs transcript {wcount} words ({_notes_words(d)*100//max(wcount,1)}%), guards ok={okf}", flush=True)
         return d
