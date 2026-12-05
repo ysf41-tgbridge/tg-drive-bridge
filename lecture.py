@@ -1036,14 +1036,14 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
         for s in ch.get("sections") or []:
             if s.get("pill_title"): blocks.append({"type": "pill", "text": s["pill_title"]})
             for t in s.get("subsections") or []:
-                if t.get("heading"): blocks.append({"type": "pill", "text": t["heading"]})
+                if t.get("heading") and t.get("heading") != s.get("pill_title"): blocks.append({"type": "sub", "text": t["heading"]})
                 blocks.append({"type": "bullets", "items": [b["text"] if isinstance(b, dict) else b for b in (t.get("bullets") or [])]})
                 for c in t.get("callouts") or []:
                     for it in (c.get("items") or ([c.get("text")] if c.get("text") else [])):
                         if not it: continue
                         kind = "mcq" if str(c.get("type", "")).startswith("mcq") else "important"
                         if re.match(r"(Exam question|Likely exam question|Written exam)\s*:", it, re.I): kind = "written"; it = re.sub(r"^[^:]*:\s*", "", it)
-                        summary.append(it); blocks.append({"type": "callout", "kind": kind, "items": [it]})
+                        summary.append((kind, it)); blocks.append({"type": "callout", "kind": kind, "items": [it]})
                 tb = t.get("table")
                 if tb: blocks.append({"type": "table", "title": t.get("heading", ""), "headers": tb.get("headers") or tb.get("columns") or [], "rows": tb.get("rows") or []})
                 best = None
@@ -1058,7 +1058,7 @@ def render_notes(d, meta, embeds=None, tail="", merged=False, flow=False):
             if (_a and _b and (_a in _b or _b in _a)) or _dws(e[0].get("heading", "")) & _dws(ch.get("title", "")):
                 blocks.append(figblock(e)); embs.remove(e)
         chapters.append({"title": ch.get("title", ""), "blocks": blocks})
-    doc = {"title": d["title"], "meta": meta, "radar": d.get("radar"), "chapters": chapters, "summary": summary}
+    doc = {"title": d["title"], "chapters": chapters, "summary": summary}
     return ft.render_flow(doc)
 
 def _render_notes_old(d, meta, embeds=None, tail="", merged=False):
