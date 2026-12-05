@@ -6,7 +6,28 @@ doc = {title, chapters:[{title, blocks:[{type:'pill'|'sub'|'bullets'|'callout'|'
 """
 import html as _h, re as _re
 _MEAS = _re.compile(r"(\b\d+(?:\.\d+)?(?:\s*(?:to|-|\u2013)\s*\d+(?:\.\d+)?)?\s*(?:cm|mm|ml|mL|mmHg|%|days?|weeks?|months?|years?|hours?|minutes?)\b)")
-_TERM = _re.compile(r"\b((?:[A-Z][a-z]+ |[a-z]+ ){0,2}(?:nerve|nerves|artery|arteries|vein|veins|sphincter|gland|glands|muscle|muscles|ligament|duct|ducts|fossa|plexus|nodes|urethra|part|canal|fascia|membrane)\b)")
+_NOUN = {"nerve","nerves","artery","arteries","vein","veins","sphincter","sphincters","gland","glands","ligament","duct","ducts","fossa","plexus","nodes","fascia","membrane","muscle","urethra","canal","part"}
+_BARE_OK = {"sphincter","sphincters","fossa","plexus"}
+_STOP = set("the a an of and or in on at to by from with is are was as its their this that these which into onto than then also only most more least not all both each any some other receive receives received composed called termed adds added lecturer lecturers textbook textbooks male female entire whole single short long wide narrow upper lower inner outer terminal dilated skeletal smooth voluntary involuntary for per via over under near above below between within passes pierces contains surrounded measuring begins ends enters leaves forms form has have had can may will does do being been be it they he she we you i".split())
+class _TermRx:
+    def finditer(self, x):
+        import re
+        ws = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[A-Za-z][A-Za-z'-]*", x)]
+        out, i = [], 0
+        class M:
+            def __init__(s, a, b): s.a, s.b = a, b
+            def start(s): return s.a
+            def end(s): return s.b
+            def group(s, n): return x[s.a:s.b]
+        while i < len(ws):
+            w = ws[i][0].lower()
+            if w in _NOUN:
+                j = i
+                while j > 0 and i - j < 2 and ws[j-1][0].lower() not in _STOP and ws[j-1][0].lower() not in _NOUN and x[ws[j-1][2]:ws[j][1]].strip() == "": j -= 1
+                if j < i or w in _BARE_OK: out.append(M(ws[j][1], ws[i][2]))
+            i += 1
+        return out
+_TERM = _TermRx()
 def emph(txt):
     """Flow emphasis: bold lead-in before the first colon, bold key terms, bold + teal underline on measurements"""
     t = str(txt if txt is not None else ""); lead = ""
