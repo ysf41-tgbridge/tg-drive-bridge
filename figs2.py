@@ -232,7 +232,7 @@ def pick_from(t, allimgs, lv):
     for c0 in range(0, len(ok), 3):
         imgs = ok[c0:c0 + 3]
         v = vision_check(t, imgs, lv)
-        if v is None: x = imgs[0]; print(f"  pick(meta) {x['src']}:{x['title'][:50]} s={x.get('_s',0):.1f}", flush=True); return x | {"_credit": False}
+        if v is None: print("  no vision verdict for this topic: no figure (an unchecked figure is worse than none)", flush=True); return None
         best = None
         for j, x in enumerate(imgs, 1):
             d = v.get(j) or {}
