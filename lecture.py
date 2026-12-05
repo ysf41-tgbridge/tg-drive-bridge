@@ -1550,6 +1550,7 @@ def _fig_sex_clash(e, chapter_title, sub_heading):
 
 def fig_html(f, why=""):
     if not f: return ""
+    if f.get("_f2"): return f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(f['caption'])}</div></div>"   # stage 2 figures: caption only, no credit line
     wy = f"<div class=cap style='color:#444;font-style:italic'>In the lecture: {E(why)}</div>" if why else ""
     return (f"<div class=fig><img src='data:{f['mime']};base64,{f['b64']}'><div class=cap>{E(_cred_clean(html.unescape(f['caption'])))}</div>{wy}"
             f"<div class=credit>{E(f['title'][5:])} | {E(_cred_clean(f['author']))} | {E(f['license'])} | {E(f.get('credit_src','commons.wikimedia.org'))}</div></div>")
@@ -2071,6 +2072,15 @@ def main():
     embeds = None
     if a.mode in ("notes", "images", "all") and not a.nofigs and not (a.mode == "images" and os.environ.get("FIGS2", "1") == "1"):
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
+    if a.mode == "assembled":   # stage 4: ONE assembled note = radar + notes with stage-2 figures inline + questions/MCQs/key at the end
+        import figs2
+        plan = get_figplan(); f2 = figs2.build(plan["topics"], state, sys.modules[__name__]); embeds = []
+        for t, f in zip(plan["topics"], f2):
+            if f: f = dict(f, _f2=True, caption=figs2.caption(t, f, sys.modules[__name__])); embeds.append((t, f))
+            else: embeds.append((t, None))
+        print("assembled figures:", sum(1 for e in embeds if e[1]), flush=True)
+        to_pdf(render_notes(consolidate_chapters(get_notes()), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.assembled.pdf")
+        print("done assembled"); return
     if a.mode == "merged":   # lab: ONE document, notes + inline figures (explicit-image gate unchanged) + exam questions at the end
         plan = get_figplan(); figs = resolve_figures(plan, state); embeds = list(zip(plan["topics"], figs))
         to_pdf(render_notes(consolidate_chapters(get_notes()), meta, embeds, tail=render_questions(get_questions(), meta, True), merged=True), out / f"{name}.pdf")
