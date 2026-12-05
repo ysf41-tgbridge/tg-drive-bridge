@@ -1853,6 +1853,13 @@ def notes_windowed(text, state):
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
         j = cached(state, "nwin5" + hashlib.md5(pp.encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
         if j and j.get("chapters"): parts.append(j)
+        else:   # coverage fix: a window that failed is never skipped; retry it as two half windows so no part of the lecture is lost
+            print(f"window {n+1} failed: retrying as halves", flush=True)
+            for k, hb in enumerate(split_lines(b, max(150, len(b.split()) // 2 + 20))):
+                p2 = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + hb
+                j2 = cached(state, "nwin5h" + hashlib.md5(p2.encode()).hexdigest(), lambda: _wjson(p2, f"notes{n+1}h{k+1}", state))
+                if j2 and j2.get("chapters"): parts.append(j2)
+                else: print(f"window {n+1} half {k+1} still failed", flush=True)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
     for p in parts:
@@ -1971,7 +1978,7 @@ def _notes_words(d):
 
 def notes_guards(d, text, minutes):
     """thickness + English-term recall; returns (ok, report)"""
-    words = _notes_words(d); need = int(minutes * float(os.environ.get("NOTES_WPM", 35)))
+    words = _notes_words(d); need = int(minutes * float(os.environ.get("NOTES_WPM", 42)))
     blob = json.dumps(d, ensure_ascii=False).lower()
     terms = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z\-]{5,}", text)}
     terms = {w for w in terms if w not in {"transcribe", "excerpt"}}
@@ -2098,7 +2105,16 @@ def main():
                     d0 = notes_windowed(text, state); ok, rep = notes_guards(d0, text, total / 60)
                     if ok: return d0
                     print("windowed notes failed guards, falling back to whole-transcript path:", rep, flush=True)
-                except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr)
+                except Exception as e: print("windowed notes failed:", str(e)[:120], file=sys.stderr); d0 = None
+                try:
+                    d1 = llm_json(NOTES_PROMPT, text)
+                    ok1, rep1 = notes_guards(d1, text, total / 60)
+                    if d0 is not None and _notes_words(d0) >= _notes_words(d1):
+                        print(f"keeping windowed notes ({_notes_words(d0)} words) over whole-transcript ({_notes_words(d1)})", flush=True); return d0
+                    return d1
+                except Exception as e:
+                    if d0 is not None: print("whole-transcript failed, keeping windowed notes:", str(e)[:100], flush=True); return d0
+                    raise
             return llm_json(NOTES_PROMPT, text)
         d = cached(state, "flow11"+h, mk)
         d["title"] = title
@@ -2106,6 +2122,8 @@ def main():
         d = cached(state, "flow11audit"+h, lambda: audit_notes(d, text))
         d = clean_bullets(d, state)   # the audit can reintroduce Arabic or duplicates
         d = fix_notes_facts(d, text)
+        okf, repf = notes_guards(d, text, total / 60)
+        print(f"FINAL NOTES: {_notes_words(d)} words vs transcript {wcount} words ({_notes_words(d)*100//max(wcount,1)}%), guards ok={okf}", flush=True)
         return d
     def get_questions():
         if os.path.exists("curated_questions.json") and "navicular" in text.lower() and "prostatic" in text.lower():   # hand-verified against the B2 transcript (Renal_8d review)
