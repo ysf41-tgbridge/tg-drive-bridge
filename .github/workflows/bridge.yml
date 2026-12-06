@@ -38,7 +38,7 @@ permissions:
   contents: write
   models: read
 concurrency:
-  group: bridge
+  group: bridge-${{ github.event.client_payload.msg_id || github.event.inputs.msg_id || github.run_id }}
   cancel-in-progress: false
 jobs:
   pull:
