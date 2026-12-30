@@ -692,8 +692,53 @@ def t1_module_glossary(topic):
         if any(k and k in low for k in kws): return [l for l in lines[1:] if not l.startswith("#")]
     return []
 
+COHERE_ASR = os.environ.get("COHERE_ASR_MODEL", "cohere-transcribe-2")
+
+
+def cohere_transcribe(path):
+    """Cohere's hosted Audio Transcriptions endpoint: the engine he approved for this project.
+
+    Trial key limits from Cohere's own docs: 20 requests a minute, 1,000 requests a month, files of 25 MB
+    or less (FLAC/MP3/MPEG/MPGA/OGG/WAV). At ten-minute silence-aligned chunks a 52-minute lecture is about
+    six requests, so a thousand a month is roughly 160 lectures - no daily audio cap at all, which is the
+    thing that killed the Groq path. Returns {"segments": [...]} so the caller does not care which engine ran.
+    """
+    k = os.environ.get("COHERE_API_KEY")
+    if not k: raise RuntimeError("no cohere key")
+    cmd = ["curl", "-s", "--max-time", "600", "https://api.cohere.com/v2/audio/transcriptions",
+           "-H", "Authorization: Bearer " + k,
+           "-F", "file=@" + path, "-F", "model=" + COHERE_ASR, "-F", "language=ar",
+           "-F", "transcript_mode=verbatim"]
+    body = subprocess.run(cmd, capture_output=True, text=True).stdout
+    try:
+        j = json.loads(body)
+    except Exception:
+        raise RuntimeError("cohere asr: " + body[:200])
+    if j.get("error"):
+        msg = str(j["error"])[:200]
+        if "rate" in msg.lower() or "429" in msg: raise QuotaPause("cohere rate: " + msg[:120])
+        raise RuntimeError("cohere asr: " + msg)
+    words = j.get("words") or []
+    if words:
+        segs, line, start = [], [], None
+        for w in words:
+            t0 = float(w.get("start", 0) or 0)
+            if start is None: start = t0
+            line.append(w.get("word") or w.get("text") or "")
+            if t0 - start >= 12:   # ~12 s lines keep the [MM:SS] stamps the rest of the pipeline expects
+                segs.append({"start": start, "end": t0, "text": " ".join(line).strip()}); line, start = [], None
+        if line: segs.append({"start": start or 0.0, "end": float(words[-1].get("end") or 0), "text": " ".join(line).strip()})
+        return {"segments": segs, "language": j.get("language") or "ar", "engine": "cohere"}
+    txt = j.get("text") or ""
+    if not txt: raise RuntimeError("cohere asr: empty response")
+    return {"segments": [{"start": 0.0, "end": 0.0, "text": txt}], "language": j.get("language") or "ar", "engine": "cohere"}
+
+
 def t1_call(path, prompt, tries=4):
-    """one whisper-large-v3 request, language unset, temperature 0, raw verbose_json returned. Daily cap -> QuotaPause (caller pauses and resumes after the reset)."""
+    """One transcription request per chunk. Cohere when COHERE_API_KEY is set (the engine he approved),
+    whisper-large-v3 on Groq otherwise. A daily cap raises QuotaPause so the caller can resume later."""
+    if os.environ.get("COHERE_API_KEY"):
+        return cohere_transcribe(path)
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     last = ""
