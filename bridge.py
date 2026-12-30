@@ -470,6 +470,9 @@ async def main():
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 shutil.copy2(path, os.path.join(out, name))
                 continue
+            RETIRED_ASR = {"asrprobe", "asrfull", "ctlab", "lv3lab", "fulllab", "steplab", "gemlab", "gemlab2", "gemlab3", "chunk_sweep"}
+            if it.get("action") in RETIRED_ASR:   # Cohere open weights is the only ASR engine; these lab arms ran Whisper or another engine
+                log("refused retired ASR action (Cohere only, no Whisper):", it.get("action")); continue
             if it.get("action") == "asrprobe":      # lab-only audio probe (Groq whisper only), no Telegram, no Drive
                 out = os.path.join("tout", "lab"); os.makedirs(out, exist_ok=True)
                 rc = subprocess.run([sys.executable, "asrprobe.py", path, out], env=dict(os.environ)).returncode
