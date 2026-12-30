@@ -35,3 +35,37 @@ passage
 function
 functional
 pre-prostatic
+# Added 30/12: terms Flow's own verbatim transcripts use that neither the term lexicon nor the
+# English dictionary carries. Measured from the gate's own unknown list on Flow's Renal Anatomy
+# (30 unknown) and Renal Embryology (20 unknown) transcripts. No logic change.
+reflux
+seminalis
+iliocolic
+pre-hilar
+congenital
+intravesical
+incontinence
+bean-shaped
+para-aortic
+funnel-shaped
+postero-inferiorly
+cystostomy
+retrovesical
+s-shaped
+extravasation
+recto-vesical
+embryogenesis
+efferentia
+lobulated
+lobulation
+invagination
+canalized
+urorectal
+uro-rectal
+uro-genital
+oophoron
+ipsilateral
+nephros
+perinephric
+injury
+widest

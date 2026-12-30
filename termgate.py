@@ -135,6 +135,13 @@ def _stems(w: str) -> list:
             out.append(w[: -len(suf)])
     if w.endswith("ies"):
         out.append(w[:-3] + "y")
+    # hunspell holds stems: elevated -> elevate, displacing -> displace. Without this the -ed/-ing
+    # rule above produces "elevat"/"displac", misses the stem, and reports plain English as unknown.
+    if w.endswith("ed") and len(w) >= 4:
+        out.append(w[:-1])
+        out.append(w[:-2] + "e")
+    if w.endswith("ing") and len(w) >= 5:
+        out.append(w[:-3] + "e")
     return out
 
 
