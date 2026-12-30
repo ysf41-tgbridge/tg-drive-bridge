@@ -729,12 +729,21 @@ def build_transcript(src, out, state):
             tp = str(p) + ".part.ogg"; cut_audio(src, s, e, tp); os.replace(tp, p)
     with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(_prep, range(len(chunks))))   # all cuts up front, in parallel
     print(f"STAGE 2 transcribe 0/{len(chunks)}", flush=True)                                  # audio prep is over: move the bar now
-    for i, (s, e) in enumerate(chunks):
-        s_eff = max(0.0, s - (OVERLAP_S if i else 0))   # overlap: the chunk starts earlier; its repeated head is dropped by dedupe_seam below
+    def _chunk_path(i):
         p = state / f"c{i:03d}.ogg"
         if OVERLAP_S: p = state / f"c{i:03d}o{int(OVERLAP_S)}.ogg"   # overlap changes the audio, so it gets its own cache files
-        tail = " ".join(prev_text.split()[-TAIL_WORDS:]) if prev_text else ""
-        r = transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", tail)
+        return p
+
+    def _one(i):   # rev64d: chunks are independent. The previous tail was only ever a hint to the ASR, and
+        p = _chunk_path(i)   # the seam is stitched by dedupe_seam on the overlap, so the tail is dropped here to
+        return i, transcribe_chunk(state, str(p), f"{hashlib.md5(open(p,'rb').read()).hexdigest()}", "")   # let them run side by side
+
+    workers = max(1, int(os.environ.get("ASR_WORKERS") or 6))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        done = dict(ex.map(_one, range(len(chunks))))
+    for i, (s, e) in enumerate(chunks):
+        s_eff = max(0.0, s - (OVERLAP_S if i else 0))   # overlap: the chunk starts earlier; its repeated head is dropped by dedupe_seam below
+        r = done[i]
         engines.add(r["engine"])
         cur = clean(r["text"]).strip()
         if prev_text: cur = dedupe_seam(prev_text, cur)
