@@ -27,11 +27,17 @@ WORD = re.compile(r"[A-Za-z][A-Za-z\-]{1,}")
 
 
 def lexicon() -> set:
+    out = set()
     try:
-        return {l.split("\t")[0].strip().lower()
-                for l in LEXICON.read_text(encoding="utf-8").splitlines()[1:] if l.strip()}
+        out = {l.split("\t")[0].strip().lower()
+               for l in LEXICON.read_text(encoding="utf-8").splitlines()[1:] if l.strip()}
     except Exception:
-        return set()
+        pass
+    sup = HERE / "termlex_supplement.txt"
+    if sup.exists():
+        out |= {l.strip().lower() for l in sup.read_text(encoding="utf-8").splitlines()
+                if l.strip() and not l.startswith("#")}
+    return out
 
 
 def english_words() -> set:

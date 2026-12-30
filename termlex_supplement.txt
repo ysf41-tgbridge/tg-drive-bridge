@@ -1,0 +1,36 @@
+# Medical English that Terminologia Anatomica does not carry as its own entry but a lecture says.
+# One term per line. Keep this list short and reviewed: it widens the gate, so every word here can
+# survive a repair target check.
+catheter
+catheterization
+bacteria
+bacterial
+pathology
+pathological
+cystic
+deferens
+seminal
+analogue
+analog
+narrow
+narrowest
+dilated
+dilatation
+drainage
+inflammation
+infection
+rupture
+stricture
+trauma
+implants
+implantation
+urine
+urinary
+semen
+ejaculation
+ejaculate
+erection
+micturition
+passage
+function
+functional
