@@ -134,6 +134,12 @@ def _shrink(b64, mime, maxpx=640):
         return b64, mime
 
 def groq_vision(prompt, images):
+    """Vision moved to Gemini with the rest of the text work (rev64c). Kept as a name so every call
+    site, including figs2.py, follows without edits."""
+    return gemini_vision(prompt, images)
+
+
+def _groq_vision_retired(prompt, images):
     """one batched vision call on Groq's vision model (separate quota from Gemini). images = list of (b64, mime)."""
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
@@ -306,10 +312,22 @@ def ghmodels_chat(prompt, as_json=False, max_out=2500):
     raise RuntimeError("github models text failed: " + str(last))
 
 def groq_chat(prompt, as_json=False, max_out=2500, first=None):
-    """One provider per call, no chain (rev64, timed on the 5/12 Renal_8d run: 272 retry lines against
-    73 successes, ~27 of 41 minutes spent waiting on chained fallbacks that kept answering 429). A
-    failed call now raises at once so the caller can decide; nothing is retried behind its back."""
-    return _groq_chat_impl(prompt, as_json, max_out, first)
+    """Every text job runs on Gemini (rev64c: he asked to move text off Groq and use Google). The name
+    stays so the call sites do not change. ASR stays on Whisper: Gemini as a transcriber measured 32%
+    on English terms against Whisper's 92%. Two Gemini accounts (@1, @2) share the load."""
+    last = None
+    order = ([first] + [x for x in TEXT_CHAIN if x != first]) if first else TEXT_CHAIN
+    for m in order:
+        try:
+            cfg = {"temperature": 0, "maxOutputTokens": max_out}
+            if as_json: cfg["responseMimeType"] = "application/json"
+            t = call(m, [{"text": prompt}], cfg)
+            if t and t.strip(): return t
+            last = m + " empty"
+        except Exception as e:
+            last = f"{m} {str(e)[:120]}"
+            print("gemini text model failed:", last, flush=True)
+    raise RuntimeError("gemini text failed: " + str(last))
 
 def split_lines(text, words=700):
     blocks, cur, n = [], [], 0
