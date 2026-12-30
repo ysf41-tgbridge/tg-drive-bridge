@@ -1897,19 +1897,30 @@ def _consolidate(chapters):
     return out
 
 def notes_windowed(text, state):
+    """Windows run side by side (rev64, step 2/3): they never depend on each other, and one after another
+    they were the wall clock. Results are merged in window order, so the notes read the same as before."""
+    from concurrent.futures import ThreadPoolExecutor
     blocks = split_lines(text, WIN_WORDS); parts = []
-    for n, b in enumerate(blocks):
+
+    def one(n, b):
         print(f"STAGE 3 notes window {n+1}/{len(blocks)}", flush=True)
         pp = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + b
         j = cached(state, "nwin6" + hashlib.md5((pp + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(pp, f"notes{n+1}", state))
-        if j and j.get("chapters"): parts.append(j)
-        else:   # coverage fix: a window that failed is never skipped; retry it as two half windows so no part of the lecture is lost
-            print(f"window {n+1} failed: retrying as halves", flush=True)
-            for k, hb in enumerate(split_lines(b, max(150, len(b.split()) // 2 + 20))):
-                p2 = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + hb
-                j2 = cached(state, "nwin6h" + hashlib.md5((p2 + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(p2, f"notes{n+1}h{k+1}", state))
-                if j2 and j2.get("chapters"): parts.append(j2)
-                else: print(f"window {n+1} half {k+1} still failed", flush=True)
+        if j and j.get("chapters"): return [(n, 0, j)]
+        out = []   # coverage fix: a window that failed is never skipped; retry it as two half windows so no part of the lecture is lost
+        print(f"window {n+1} failed: retrying as halves", flush=True)
+        for k, hb in enumerate(split_lines(b, max(150, len(b.split()) // 2 + 20))):
+            p2 = NOTES_WIN_PROMPT % (n + 1, len(blocks)) + "\n\nTRANSCRIPT WINDOW:\n" + hb
+            j2 = cached(state, "nwin6h" + hashlib.md5((p2 + (os.environ.get("WIN_ENGINES") or "")).encode()).hexdigest(), lambda: _wjson(p2, f"notes{n+1}h{k+1}", state))
+            if j2 and j2.get("chapters"): out.append((n, k + 1, j2))
+            else: print(f"window {n+1} half {k+1} still failed", flush=True)
+        return out
+
+    workers = max(1, int(os.environ.get("WIN_WORKERS") or 4))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for group in ex.map(lambda nb: one(*nb), list(enumerate(blocks))):
+            for _, _, j in sorted(group, key=lambda x: x[1]):
+                parts.append(j)
     if not parts: raise RuntimeError("windowed notes produced nothing")
     chapters, hy = [], []
     for p in parts:
