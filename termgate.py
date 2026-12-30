@@ -33,6 +33,10 @@ def lexicon() -> set:
                for l in LEXICON.read_text(encoding="utf-8").splitlines()[1:] if l.strip()}
     except Exception:
         pass
+    fma = HERE / "termlex_fma_words.txt"
+    if fma.exists():
+        out |= {l.strip().lower() for l in fma.read_text(encoding="utf-8").splitlines()
+                if l.strip() and not l.startswith("#")}
     sup = HERE / "termlex_supplement.txt"
     if sup.exists():
         out |= {l.strip().lower() for l in sup.read_text(encoding="utf-8").splitlines()
