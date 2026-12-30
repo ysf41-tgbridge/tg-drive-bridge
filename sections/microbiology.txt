@@ -1,0 +1,2201 @@
+(branhamella)
+(moraxella)
+135
+174
+229e,
+abelson
+abelson murine leukemia virus
+abiotrophia
+abortus
+abscessus
+acetivibrio
+acetivibrio thermocellus
+acetoanaerobium
+acetoanaerobium sticklandii
+acetobacter
+acetobacteraceae
+acetobacterium
+acetobutylicum
+acholeplasma
+acholeplasma laidlawii
+acholeplasmataceae
+achromobacter
+achromobacter cycloclastes
+achromobacter denitrificans
+acidaminococcus
+acidilactici
+acidiphilium
+acidithiobacillus
+acidithiobacillus thiooxidans
+acidobacteria
+acidophilus
+acidovorans
+acinetobacter
+acinetobacter baumannii
+acinetobacter calcoaceticus
+acnes
+actinobacillus
+actinobacillus equuli
+actinobacillus pleuropneumoniae
+actinobacillus seminis
+actinobacillus suis
+actinobacteria
+actinomadura
+actinomyces
+actinomyces viscosus
+actinomycetaceae
+actinomycetales
+actinomycetemcomitans
+actinoplanes
+acute
+adenoviridae
+adenovirus
+adenoviruses,
+adenoviruses, canine
+adenoviruses, human
+adenoviruses, porcine
+adenoviruses, simian
+adolescentis
+aerobic
+aerococcaceae
+aerococcus
+aerogenes
+aeromonadaceae
+aeromonadales
+aeromonas
+aeromonas caviae
+aeromonas hydrophila
+aeromonas salmonicida
+aeromonas veronii
+aeruginosa
+afipia
+african
+african horse sickness virus
+african swine fever virus
+africanus
+agalactiae
+aggregatibacter
+aggregatibacter actinomycetemcomitans
+aggregatibacter aphrophilus
+aggregatibacter segnis
+agricultural
+agricultural inoculants
+agrobacterium
+agrobacterium tumefaciens
+akari
+akkermansia
+akr
+akr murine leukemia virus
+alcaligenaceae
+alcaligenes
+alcaligenes faecalis
+alcanivoraceae
+aleutian
+aleutian mink disease virus
+alfalfa
+alfalfa mosaic virus
+alfamovirus
+alginolyticus
+alicyclobacillus
+aliivibrio
+aliivibrio fischeri
+aliivibrio salmonicida
+allolevivirus
+alphacoronavirus
+alphacoronavirus 1
+alphaherpesvirinae
+alphainfluenzavirus
+alphapapillomavirus
+alphaproteobacteria
+alpharetrovirus
+alphavirus
+alteromonadaceae
+alteromonas
+alvei
+amdovirus
+amycolatopsis
+amyloliquefaciens
+amylovora
+anabaena
+anabaena cylindrica
+anabaena flos-aquae
+anabaena variabilis
+anaerobic
+anaerobiospirillum
+anaplasma
+anaplasma centrale
+anaplasma marginale
+anaplasma ovis
+anaplasma phagocytophilum
+anaplasmataceae
+and
+anelloviridae
+anellovirus
+anemia
+anginosus
+animalis
+anoxybacillus
+anthracis
+anthropi
+antibioticus
+ape
+aphanizomenon
+aphrophilus
+aphthovirus
+aquabirnavirus
+aquae
+aquifex
+arboviruses
+arcanobacterium
+archaeal
+archaeal viruses
+arcobacter
+arenaviridae
+arenavirus
+arenaviruses,
+arenaviruses, new world
+arenaviruses, old world
+arizonae
+arteritis
+arteritis virus, equine
+arteriviridae
+arterivirus
+arthritidis
+arthritis
+arthritis-encephalitis virus, caprine
+arthrobacter
+ascoviridae
+asfarviridae
+asporogenous
+asteroides
+astroviridae
+atadenovirus
+atypical
+atypical bacterial forms
+aurantiaca
+aureofaciens
+aureus
+australis
+autumnalis
+avastrovirus
+aviadenovirus
+avian
+avian leukosis virus
+avian myeloblastosis virus
+avian sarcoma viruses
+avibirnavirus
+avihepadnavirus
+avipoxvirus
+avium
+avulavirus
+axonopodis
+azoarcus
+azorhizobium
+azorhizobium caulinodans
+azospirillum
+azospirillum brasilense
+azospirillum lipoferum
+azotobacter
+azotobacter vinelandii
+b19,
+babuvirus
+bacillaceae
+bacillales
+bacilliformis
+bacillota
+bacillus
+bacillus amyloliquefaciens
+bacillus anthracis
+bacillus cereus
+bacillus clausii
+bacillus coagulans
+bacillus firmus
+bacillus licheniformis
+bacillus megaterium
+bacillus phages
+bacillus pumilus
+bacillus subtilis
+bacillus thuringiensis
+bacteria
+bacteria,
+bacteria, aerobic
+bacteria, anaerobic
+bacteria, thermoduric
+bacterial
+bacteriophage
+bacteriophage hk022
+bacteriophage ike
+bacteriophage lambda
+bacteriophage m13
+bacteriophage mu
+bacteriophage n4
+bacteriophage p1
+bacteriophage p2
+bacteriophage p22
+bacteriophage pf1
+bacteriophage phi 6
+bacteriophage phi x 174
+bacteriophage prd1
+bacteriophage t3
+bacteriophage t4
+bacteriophage t7
+bacteriophages
+bacteriovorus
+bacterium
+bacteroidaceae
+bacteroides
+bacteroides fragilis
+bacteroides thetaiotaomicron
+bacteroidetes
+baculoviridae
+badnavirus
+bartonella
+bartonella bacilliformis
+bartonella henselae
+bartonella quintana
+bartonellaceae
+baumannii
+bdellovibrio
+bdellovibrio bacteriovorus
+beggiatoa
+begomovirus
+beijerinckiaceae
+beijerinckii
+betacoronavirus
+betacoronavirus 1
+betaherpesvirinae
+betainfluenzavirus
+betapapillomavirus
+betaproteobacteria
+betaretrovirus
+bifermentans
+bifidobacterium
+bifidobacterium adolescentis
+bifidobacterium animalis
+bifidobacterium bifidum
+bifidobacterium breve
+bifidobacterium longum
+bifidobacterium longum subspecies infantis
+bifidobacterium pseudocatenulatum
+bifidum
+bilophila
+birnaviridae
+bk virus
+blood
+blood-borne pathogens
+bluetongue
+bluetongue virus
+bocavirus
+border
+border disease virus
+bordetella
+bordetella avium
+bordetella bronchiseptica
+bordetella parapertussis
+bordetella pertussis
+borna
+borna disease virus
+bornaviridae
+borne
+borrelia
+borrelia burgdorferi
+borrelia burgdorferi group
+botulinum
+bovigenitalium
+bovine
+bovine papillomavirus 1
+bovine papillomavirus 4
+bovis
+boydii
+brachyspira
+brachyspira hyodysenteriae
+bradyrhizobiaceae
+bradyrhizobium
+brasilense
+breve
+brevibacillus
+brevibacterium
+brevibacterium flavum
+brevis
+brochothrix
+bromoviridae
+bromovirus
+bronchiseptica
+bronchitis
+brucella
+brucella abortus
+brucella canis
+brucella melitensis
+brucella ovis
+brucella suis
+brucellaceae
+buchnera
+bunyamwera
+bunyamwera virus
+bunyaviridae
+burgdorferi
+burkholderia
+burkholderia cenocepacia
+burkholderia cepacia
+burkholderia cepacia complex
+burkholderia gladioli
+burkholderia mallei
+burkholderia pseudomallei
+burkholderiaceae
+burkholderiales
+burnetii
+bursal
+butyricum
+butyrivibrio
+butyrivibrio fibrisolvens
+calcoaceticus
+caldicellulosiruptor
+caliciviridae
+calicivirus,
+calicivirus, feline
+california
+calymmatobacterium
+campestris
+campylobacter
+campylobacter coli
+campylobacter fetus
+campylobacter hyointestinalis
+campylobacter jejuni
+campylobacter lari
+campylobacter rectus
+campylobacter sputorum
+campylobacter upsaliensis
+campylobacteraceae
+campylobacterales
+canarypox
+canarypox virus
+canicola
+canid
+canine
+canis
+capitis
+capnocytophaga
+capricolum
+caprine
+capripoxvirus
+capsid
+capsulatus
+carbapenem
+carbapenem-resistant enterobacteriaceae
+cardiobacteriaceae
+cardiobacterium
+cardiovirus
+carlavirus
+carmovirus
+carnobacteriaceae
+carnobacterium
+carotovorum
+casei
+catarrhalis
+caudovirales
+caulimoviridae
+caulimovirus
+caulinodans
+caulobacter
+caulobacter crescentus
+caulobacteraceae
+caviae
+cell
+cellulolyticum
+cellulomonas
+cellulovorans
+cellvibrio
+cenocepacia
+centenum
+centrale
+cepacia
+cercopithecine
+cereus
+chaffeensis
+chauvoei
+chelonae
+chemolithotrophic
+chicken
+chicken anemia virus
+chikungunya
+chikungunya virus
+chlamydia
+chlamydia muridarum
+chlamydia trachomatis
+chlamydiaceae
+chlamydiales
+chlamydophila
+chlamydophila pneumoniae
+chlamydophila psittaci
+chlorobi
+chlorobium
+chloroflexi
+chloroflexus
+chlororaphis
+cholerae
+chordopoxvirinae
+choriomeningitis
+chromatiaceae
+chromatium
+chromobacterium
+chromohalobacter
+chrysanthemi
+chryseobacterium
+cinerea
+circoviridae
+circovirus
+citri
+citrobacter
+citrobacter freundii
+citrobacter koseri
+citrobacter rodentium
+classical
+classical swine fever virus
+clausii
+clavibacter
+cloacae
+closteroviridae
+closterovirus
+clostridiaceae
+clostridiales
+clostridioides
+clostridioides difficile
+clostridium
+clostridium acetobutylicum
+clostridium beijerinckii
+clostridium bifermentans
+clostridium botulinum
+clostridium botulinum type a
+clostridium botulinum type b
+clostridium botulinum type c
+clostridium botulinum type d
+clostridium botulinum type e
+clostridium botulinum type f
+clostridium botulinum type g
+clostridium butyricum
+clostridium cellulolyticum
+clostridium cellulovorans
+clostridium chauvoei
+clostridium difficile
+clostridium histolyticum
+clostridium kluyveri
+clostridium perfringens
+clostridium septicum
+clostridium sordellii
+clostridium sticklandii
+clostridium symbiosum
+clostridium tertium
+clostridium tetani
+clostridium tetanomorphum
+clostridium thermocellum
+clostridium tyrobutyricum
+coagulans
+cocci
+coelicolor
+coli
+coliphages
+colorado
+colorado tick fever virus
+coltivirus
+columbia
+columbia sk virus
+comamonadaceae
+comamonas
+comamonas testosteroni
+commune
+comoviridae
+comovirus
+complex
+congo
+conjunctivae
+conorii
+constellatus
+contagiosum
+coronaviridae
+coronavirus
+coronavirus 229e, human
+coronavirus nl63, human
+coronavirus oc43, human
+coronavirus,
+coronavirus, bovine
+coronavirus, canine
+coronavirus, feline
+coronavirus, rat
+coronavirus, turkey
+corrodens
+corticoviridae
+corynebacterium
+corynebacterium diphtheriae
+corynebacterium glutamicum
+corynebacterium pseudotuberculosis
+corynebacterium pyogenes
+cottontail
+cottontail rabbit papillomavirus
+cov
+cowpox
+cowpox virus
+coxiella
+coxiella burnetii
+coxiellaceae
+crescentus
+crimean
+crinivirus
+crispatus
+cronobacter
+cronobacter sakazakii
+crosse
+cucumovirus
+cupriavidus
+cupriavidus necator
+curved,
+cyanobacteria
+cyanothece
+cycloclastes
+cylindrica
+cylindrospermopsis
+cystoviridae
+cytomegalovirus
+cytophaga
+cytophagaceae
+defective
+defective interfering viruses
+defective viruses
+dehalococcoides
+dehydrogenase
+deinococcus
+delbrueckii
+delftia
+delftia acidovorans
+delta
+deltacoronavirus
+deltainfluenzavirus
+deltapapillomavirus
+deltaproteobacteria
+deltaretrovirus
+dengue
+dengue virus
+denitrificans
+densovirinae
+densovirus
+denticola
+dependovirus
+dermatophilus
+des
+desulfitobacterium
+desulfotomaculum
+desulfovibrio
+desulfovibrio africanus
+desulfovibrio desulfuricans
+desulfovibrio gigas
+desulfovibrio vulgaris
+desulfovibrionaceae
+desulfovibrionales
+desulfuricans
+desulfuromonas
+diarrhea
+diarrhea virus 1, bovine viral
+diarrhea virus 2, bovine viral
+diarrhea viruses, bovine viral
+dichelobacter
+dichelobacter nodosus
+dicistroviridae
+dickeya
+dickeya chrysanthemi
+difficile
+diphtheriae
+disease
+dispar
+distemper
+distemper virus, canine
+distemper virus, phocine
+dna
+dna tumor viruses
+dna viruses
+dolichospermum
+dolichospermum flos-aquae
+double
+double stranded rna viruses
+duck
+ducreyi
+dysenteriae
+east
+eastern
+ebolavirus
+echovirus
+echovirus 6, human
+echovirus 9
+ectothiorhodospira
+ectothiorhodospira shaposhnikovii
+ectothiorhodospiraceae
+ectromelia
+ectromelia virus
+edwardsiella
+edwardsiella ictaluri
+edwardsiella tarda
+ehrlichia
+ehrlichia canis
+ehrlichia chaffeensis
+ehrlichia ruminantium
+eikenella
+eikenella corrodens
+elberfeld
+elevating
+elongata
+elsdenii
+encephalitis
+encephalitis virus, california
+encephalitis virus, eastern equine
+encephalitis virus, japanese
+encephalitis virus, murray valley
+encephalitis virus, st. louis
+encephalitis virus, venezuelan equine
+encephalitis virus, western equine
+encephalitis viruses
+encephalitis viruses, japanese
+encephalitis viruses, tick-borne
+encephalomyelitis
+encephalomyelitis virus, avian
+encephalomyocarditis
+encephalomyocarditis virus
+endodontalis
+endogenous
+endogenous retroviruses
+endospore
+endospore-forming bacteria
+enterica
+enteritidis
+enteritis
+enterobacter
+enterobacter aerogenes
+enterobacter cloacae
+enterobacteriaceae
+enterococcaceae
+enterococci
+enterococcus
+enterococcus faecalis
+enterococcus faecium
+enterococcus hirae
+enterocolitica
+enterohemorrhagic
+enterohemorrhagic escherichia coli
+enteropathogenic
+enteropathogenic escherichia coli
+enterotoxigenic
+enterotoxigenic escherichia coli
+enterovirus
+enterovirus a, human
+enterovirus b, human
+enterovirus c, human
+enterovirus d, human
+enterovirus,
+enterovirus, bovine
+enteroviruses,
+enteroviruses, porcine
+entomobirnavirus
+entomoplasmataceae
+entomoplasmatales
+entomopoxvirinae
+ephemeral
+ephemeral fever virus, bovine
+ephemerovirus
+epidemic
+epidermidis
+epizootic
+epsilonproteobacteria
+epsilonretrovirus
+equartevirus
+equi
+equid
+equigenitalis
+equine
+equuli
+erbovirus
+erwinia
+erwinia amylovora
+erysipelothrix
+erythrovirus
+escherichia
+escherichia coli
+escherichia coli k12
+escherichia coli o104
+escherichia coli o157
+etli
+eubacteriales
+eubacterium
+europaea
+exanthema
+exiguobacterium
+extorquens
+extraintestinal
+extraintestinal pathogenic escherichia coli
+fabavirus
+facultatively
+faecalibacterium
+faecalibacterium prausnitzii
+faecalis
+faecium
+feline
+feline panleukopenia virus
+felis
+fermentans
+fermentum
+fetus
+fever
+fibrisolvens
+fibrobacter
+fibrobacteres
+fibroma
+fibroma virus, rabbit
+filoviridae
+firmicutes
+firmus
+fischeri
+fixing
+flaviviridae
+flavivirus
+flavobacteriaceae
+flavobacterium
+flavum
+flexibacter
+flexiviridae
+flexneri
+flos
+fluorescens
+foamy
+focus
+foot
+foot-and-mouth disease virus
+forest
+formigenes
+forming
+forms
+forsythia
+fortuitum
+fowl
+fowl adenovirus a
+fowlpox
+fowlpox virus
+fragi
+fragilis
+francisella
+francisella tularensis
+frankia
+fredii
+freudenreichii
+freundii
+friend
+friend murine leukemia virus
+fungal
+fungal viruses
+fuselloviridae
+fusobacteria
+fusobacterium
+fusobacterium necrophorum
+fusobacterium nucleatum
+gallid
+gallionellaceae
+gallisepticum
+gallolyticus
+gammacoronavirus
+gammaherpesvirinae
+gammainfluenzavirus
+gammapapillomavirus
+gammaproteobacteria
+gammaretrovirus
+gardnerella
+gardnerella vaginalis
+gasseri
+gastroenteritis
+gb virus a
+gb virus b
+gb virus c
+gemella
+geminiviridae
+genitalium
+geobacillus
+geobacillus stearothermophilus
+geobacter
+giant
+giant viruses
+giardiavirus
+gibbon
+gigas
+gingivalis
+gladioli
+gluconacetobacter
+gluconacetobacter xylinus
+gluconobacter
+gluconobacter oxydans
+glutamicum
+gonorrhoeae
+gordonia
+gordonia bacterium
+gordonii
+gram
+gram-negative aerobic bacteria
+gram-negative aerobic rods and cocci
+gram-negative anaerobic bacteria
+gram-negative anaerobic cocci
+gram-negative anaerobic straight, curved, and helical rods
+gram-negative bacteria
+gram-negative chemolithotrophic bacteria
+gram-negative facultatively anaerobic rods
+gram-negative oxygenic photosynthetic bacteria
+gram-positive asporogenous rods
+gram-positive asporogenous rods, irregular
+gram-positive asporogenous rods, regular
+gram-positive bacteria
+gram-positive cocci
+gram-positive endospore-forming bacteria
+gram-positive endospore-forming rods
+gram-positive rods
+granulovirus
+griseus
+group
+guttaviridae
+gyrovirus
+h-1 parvovirus
+h10n7
+h10n8
+h1n1
+h1n2
+h2n2
+h3n2
+h3n8
+h5n1
+h5n2
+h5n6
+h5n8
+h7n1
+h7n2
+h7n3
+h7n7
+h7n9
+h9n2
+haemolytica
+haemolyticus
+haemophilum
+haemophilus
+haemophilus ducreyi
+haemophilus influenzae
+haemophilus influenzae type b
+haemophilus paragallinarum
+haemophilus parainfluenzae
+haemophilus paraphrophilus
+haemophilus parasuis
+haemophilus somnus
+hafnia
+hafnia alvei
+halobacillus
+halomonadaceae
+halomonas
+halophila
+halorhodospira
+halorhodospira halophila
+halothiobacillus
+hantaan
+hantaan virus
+hantavirus
+harvey
+harvey murine sarcoma virus
+hathewaya
+hathewaya histolytica
+hebdomadis
+heilmannii
+helical
+helicobacter
+helicobacter felis
+helicobacter heilmannii
+helicobacter hepaticus
+helicobacter mustelae
+helicobacter pylori
+helicobacteraceae
+helper
+helper viruses
+helveticus
+hematopoietic
+hemorrhagic
+hemorrhagic disease virus, epizootic
+hemorrhagic disease virus, rabbit
+hemorrhagic fever virus, crimean-congo
+hendra
+hendra virus
+henipavirus
+henselae
+hepacivirus
+hepadnaviridae
+hepaticus
+hepatitis
+hepatitis a virus
+hepatitis a virus, human
+hepatitis b virus
+hepatitis b virus, duck
+hepatitis b virus, woodchuck
+hepatitis delta virus
+hepatitis e virus
+hepatitis virus, duck
+hepatitis viruses
+hepatovirus
+hepevirus
+herbaspirillum
+herpesviridae
+herpesvirus
+herpesvirus 1, bovine
+herpesvirus 1, canid
+herpesvirus 1, cercopithecine
+herpesvirus 1, equid
+herpesvirus 1, gallid
+herpesvirus 1, human
+herpesvirus 1, meleagrid
+herpesvirus 1, ranid
+herpesvirus 1, suid
+herpesvirus 2, bovine
+herpesvirus 2, gallid
+herpesvirus 2, human
+herpesvirus 2, saimiriine
+herpesvirus 3, equid
+herpesvirus 3, gallid
+herpesvirus 3, human
+herpesvirus 4, bovine
+herpesvirus 4, equid
+herpesvirus 4, human
+herpesvirus 5, bovine
+herpesvirus 6, human
+herpesvirus 7, human
+herpesvirus 8, human
+hirae
+histolytica
+histolyticum
+hiv
+hiv-1
+hiv-2
+hk022
+holosporaceae
+hominis
+horse
+human
+human bocavirus
+human papillomavirus 11
+human papillomavirus 16
+human papillomavirus 18
+human papillomavirus 31
+human papillomavirus 6
+human papillomavirus viruses
+human t-lymphotropic virus 1
+human t-lymphotropic virus 2
+human t-lymphotropic virus 3
+hydrogenophilaceae
+hydrophila
+hyicus
+hyodysenteriae
+hyointestinalis
+hyopneumoniae
+hyorhinis
+hyosynoviae
+hyphomicrobiaceae
+hyphomicrobium
+ictaluri
+ictalurivirus
+icterohaemorrhagiae
+ike
+ilarvirus
+iltovirus
+immunodeficiency
+immunodeficiency virus, bovine
+immunodeficiency virus, feline
+indiana
+inducing
+infantis
+infectious
+infectious anemia virus, equine
+infectious bronchitis virus
+infectious bursal disease virus
+infectious hematopoietic necrosis virus
+infectious pancreatic necrosis virus
+influenza
+influenza a virus
+influenza a virus, h10n7 subtype
+influenza a virus, h10n8 subtype
+influenza a virus, h1n1 subtype
+influenza a virus, h1n2 subtype
+influenza a virus, h2n2 subtype
+influenza a virus, h3n2 subtype
+influenza a virus, h3n8 subtype
+influenza a virus, h5n1 subtype
+influenza a virus, h5n2 subtype
+influenza a virus, h5n6 subtype
+influenza a virus, h5n8 subtype
+influenza a virus, h7n1 subtype
+influenza a virus, h7n2 subtype
+influenza a virus, h7n3 subtype
+influenza a virus, h7n7 subtype
+influenza a virus, h7n9 subtype
+influenza a virus, h9n2 subtype
+influenza b virus
+influenzae
+influenzavirus
+influenzavirus a
+influenzavirus b
+influenzavirus c
+iniae
+inoculants
+inoviridae
+inovirus
+insect
+insect viruses
+interfering
+intermedia
+intermedius
+interrogans
+iowae
+iridoviridae
+iridovirus
+irregular
+isavirus
+jaagsiekte
+jaagsiekte sheep retrovirus
+japanese
+jc virus
+jejuni
+jersey
+johnsonii
+junin
+junin virus
+k12
+kansasii
+kappapapillomavirus
+kingae
+kingella
+kingella kingae
+kirsten
+kirsten murine sarcoma virus
+klebsiella
+klebsiella oxytoca
+klebsiella pneumoniae
+kluyvera
+kluyveri
+kobuvirus
+koseri
+l forms
+la crosse virus
+lactamica
+lactate
+lactate dehydrogenase-elevating virus
+lacticaseibacillus
+lacticaseibacillus casei
+lacticaseibacillus paracasei
+lacticaseibacillus rhamnosus
+lactiplantibacillus
+lactiplantibacillus pentosus
+lactiplantibacillus plantarum
+lactis
+lactobacillaceae
+lactobacillales
+lactobacillus
+lactobacillus acidophilus
+lactobacillus brevis
+lactobacillus casei
+lactobacillus crispatus
+lactobacillus delbrueckii
+lactobacillus fermentum
+lactobacillus gasseri
+lactobacillus helveticus
+lactobacillus johnsonii
+lactobacillus leichmannii
+lactobacillus paracasei
+lactobacillus pentosus
+lactobacillus plantarum
+lactobacillus reuteri
+lactobacillus rhamnosus
+lactobacillus sakei
+lactobacillus salivarius
+lactococcus
+lactococcus lactis
+lagovirus
+laidlawii
+lambda
+lambdapapillomavirus
+lari
+larvae
+lassa
+lassa virus
+latilactobacillus
+latilactobacillus sakei
+lawsonia
+lawsonia bacteria
+legionella
+legionella longbeachae
+legionella pneumophila
+legionellaceae
+leguminosarum
+leichmannii
+leishmaniavirus
+lentivirus
+lentiviruses,
+lentiviruses, bovine
+lentiviruses, equine
+lentiviruses, feline
+lentiviruses, ovine-caprine
+lentiviruses, primate
+leporipoxvirus
+leprae
+lepraemurium
+leptospira
+leptospira interrogans
+leptospira interrogans serovar australis
+leptospira interrogans serovar autumnalis
+leptospira interrogans serovar canicola
+leptospira interrogans serovar hebdomadis
+leptospira interrogans serovar icterohaemorrhagiae
+leptospira interrogans serovar pomona
+leptospiraceae
+leptothrix
+leptotrichia
+leuconostoc
+leuconostoc mesenteroides
+leuconostocaceae
+leukemia
+leukemia virus, bovine
+leukemia virus, feline
+leukemia virus, gibbon ape
+leukemia virus, murine
+leukosis
+levilactobacillus
+levilactobacillus brevis
+leviviridae
+levivirus
+liberibacter
+licheniformis
+ligilactobacillus
+ligilactobacillus salivarius
+limosilactobacillus
+limosilactobacillus fermentum
+limosilactobacillus reuteri
+lipoferum
+lipothrixviridae
+liquefaciens
+listeria
+listeria monocytogenes
+listonella
+lividans
+longbeachae
+longum
+louis
+lugdunensis
+lujo
+lujo virus
+lumpy
+lumpy skin disease virus
+luteoviridae
+luteovirus
+luteus
+lymphocryptovirus
+lymphocytic
+lymphocytic choriomeningitis virus
+lymphotropic
+lyngbya
+lysobacter
+lyssavirus
+m13
+maedi
+magnetospirillum
+maize
+maize streak virus
+mallei
+maltophilia
+mamastrovirus
+mammalian
+mammalian orthoreovirus 3
+mammary
+mammary tumor virus, mouse
+mannheimia
+mannheimia haemolytica
+marburgvirus
+marcescens
+mardivirus
+marginale
+marinobacter
+marinomonas
+marinum
+maritima
+mason
+mason-pfizer monkey virus
+mastadenovirus
+maus
+maus elberfeld virus
+measles
+measles virus
+mediterranea
+megasphaera
+megasphaera elsdenii
+megaterium
+melaninogenica
+meleagrid
+meleagridis
+meliloti
+melitensis
+mendocina
+mengovirus
+meningitidis
+meningitidis,
+merkel
+merkel cell polyomavirus
+mesenteroides
+mesorhizobium
+metapneumovirus
+methicillin
+methicillin-resistant staphylococcus aureus
+methylobacillus
+methylobacteriaceae
+methylobacterium
+methylobacterium extorquens
+methylococcaceae
+methylococcus
+methylococcus capsulatus
+methylocystaceae
+methylomonas
+methylophilaceae
+methylophilus
+methylophilus methylotrophus
+methylosinus
+methylosinus trichosporium
+methylotrophus
+mice
+microbacterium
+micrococcaceae
+micrococcus
+micrococcus luteus
+microcystis
+micromonospora
+micromonosporaceae
+microviridae
+microvirus
+middle
+middle east respiratory syndrome coronavirus
+milleri
+mimicus
+mimiviridae
+mink
+mink cell focus-inducing viruses
+mink enteritis virus
+minute
+minute virus of mice
+mirabilis
+mitis
+mobiluncus
+molluscipoxvirus
+molluscum
+molluscum contagiosum virus
+moloney
+moloney murine leukemia virus
+moloney murine sarcoma virus
+monkey
+monkeypox
+monkeypox virus
+monocytogenes
+mononegavirales
+moorella
+moraxella
+moraxella (branhamella) catarrhalis
+moraxella (moraxella) bovis
+moraxella bovis
+moraxella catarrhalis
+moraxellaceae
+morbillivirus
+morganella
+morganella morganii
+morganii
+moritella
+mosaic
+mosaic viruses
+mouse
+mouth
+mucosa
+multocida
+mumps
+mumps virus
+mupapillomavirus
+muridarum
+murine
+murine hepatitis virus
+murine pneumonia virus
+muromegalovirus
+murray
+muscorum
+mustelae
+mutans
+mycobacteria
+mycobacteriaceae
+mycobacteriophages
+mycobacterium
+mycobacterium abscessus
+mycobacterium avium
+mycobacterium avium complex
+mycobacterium avium subsp. paratuberculosis
+mycobacterium bovis
+mycobacterium chelonae
+mycobacterium fortuitum
+mycobacterium haemophilum
+mycobacterium kansasii
+mycobacterium leprae
+mycobacterium lepraemurium
+mycobacterium marinum
+mycobacterium phlei
+mycobacterium scrofulaceum
+mycobacterium smegmatis
+mycobacterium tuberculosis
+mycobacterium ulcerans
+mycobacterium xenopi
+mycoides
+mycoplasma
+mycoplasma agalactiae
+mycoplasma arthritidis
+mycoplasma bovigenitalium
+mycoplasma bovis
+mycoplasma capricolum
+mycoplasma conjunctivae
+mycoplasma dispar
+mycoplasma fermentans
+mycoplasma gallisepticum
+mycoplasma genitalium
+mycoplasma hominis
+mycoplasma hyopneumoniae
+mycoplasma hyorhinis
+mycoplasma hyosynoviae
+mycoplasma iowae
+mycoplasma meleagridis
+mycoplasma mycoides
+mycoplasma orale
+mycoplasma ovipneumoniae
+mycoplasma penetrans
+mycoplasma pneumoniae
+mycoplasma pulmonis
+mycoplasma salivarium
+mycoplasma synoviae
+mycoplasmataceae
+mycoplasmatales
+myeloblastosis
+myoviridae
+myxococcales
+myxococcus
+myxococcus xanthus
+myxoma
+myxoma virus
+nairobi
+nairobi sheep disease virus
+nairovirus
+nanoviridae
+nanovirus
+naples
+neapolitana
+necator
+necrophorum
+necrosis
+negative
+negative-sense rna viruses
+neglecta
+neisseria
+neisseria cinerea
+neisseria elongata
+neisseria gonorrhoeae
+neisseria lactamica
+neisseria meningitidis
+neisseria meningitidis, serogroup a
+neisseria meningitidis, serogroup b
+neisseria meningitidis, serogroup c
+neisseria meningitidis, serogroup w-135
+neisseria meningitidis, serogroup y
+neisseria mucosa
+neisseria sicca
+neisseriaceae
+neorickettsia
+neorickettsia risticii
+neorickettsia sennetsu
+nepovirus
+new
+newcastle
+newcastle disease virus
+nidovirales
+nigrescens
+nile
+nimaviridae
+nipah
+nipah virus
+nitrobacter
+nitrogen
+nitrogen-fixing bacteria
+nitrosomonadaceae
+nitrosomonas
+nitrosomonas europaea
+nl63,
+nocardia
+nocardia asteroides
+nocardiaceae
+nocardioides
+nocardiopsis
+nodaviridae
+nodosus
+nodularia
+nombre
+non
+nontuberculous
+nontuberculous mycobacteria
+norovirus
+norwalk
+norwalk virus
+nostoc
+nostoc commune
+nostoc muscorum
+novirhabdovirus
+nucleatum
+nucleocapsid
+nucleopolyhedrovirus
+nucleopolyhedroviruses
+nudiviridae
+nyong
+o'nyong
+o'nyong-nyong virus
+o104
+o139
+o157
+oc43,
+oceanospirillaceae
+ochrobactrum
+ochrobactrum anthropi
+oenococcus
+old
+oleavirus
+oleovorans
+oncogenic
+oncogenic viruses
+oncolytic
+oncolytic viruses
+orale
+oralis
+orbivirus
+orf
+orf virus
+orientia
+orientia tsutsugamushi
+ornithobacterium
+orthobunyavirus
+orthohantavirus
+orthohepadnavirus
+orthomyxoviridae
+orthopoxvirus
+orthoreovirus
+orthoreovirus,
+orthoreovirus, avian
+orthoreovirus, mammalian
+oscillatoria
+ovine
+ovipneumoniae
+ovis
+oxalobacter
+oxalobacter formigenes
+oxalobacteraceae
+oxydans
+oxygenic
+oxytoca
+p22
+paenibacillus
+paenibacillus larvae
+paenibacillus polymyxa
+pallidum
+palyam
+palyam virus
+pancreatic
+panleukopenia
+pannus
+pantoea
+pantotrophus
+papillomaviridae
+papillomavirus
+paracasei
+paraclostridium
+paraclostridium bifermentans
+paraclostridium sordellii
+paracoccus
+paracoccus denitrificans
+paracoccus pantotrophus
+paragallinarum
+parahaemolyticus
+parainfluenza
+parainfluenza virus 1, human
+parainfluenza virus 2, human
+parainfluenza virus 3, bovine
+parainfluenza virus 3, human
+parainfluenza virus 4, human
+parainfluenza virus 5
+parainfluenzae
+paramyxoviridae
+paramyxovirinae
+parapertussis
+paraphrophilus
+parapoxvirus
+parasuis
+paratuberculosis
+paratyphi
+parechovirus
+parvoviridae
+parvovirinae
+parvovirus
+parvovirus b19, human
+parvovirus,
+parvovirus, canine
+parvovirus, porcine
+pasteurella
+pasteurella multocida
+pasteurella pneumotropica
+pasteurellaceae
+pasteuria
+pathogenic
+pathogens
+pectinatus
+pectobacterium
+pectobacterium carotovorum
+pectobacterium chrysanthemi
+pediococcus
+pediococcus acidilactici
+pediococcus pentosaceus
+pedobacter
+pegivirus
+penetrans
+penneri
+pentosaceus
+pentosus
+peptococcaceae
+peptococcus
+peptostreptococcus
+perfringens
+peribunyaviridae
+pertussis
+peste
+peste-des-petits-ruminants virus
+pestis
+pestivirus
+petits
+pf1
+pfizer
+phages
+phagocytophilum
+phaseoli
+phi
+phlebovirus
+phlei
+phocine
+phormidium
+photobacterium
+photorhabdus
+photosynthetic
+phycodnaviridae
+phyllobacteriaceae
+phytoplasma
+pichinde
+pichinde virus
+pickettii
+picobirnavirus
+picornavirales
+picornaviridae
+piscirickettsia
+piscirickettsiaceae
+planctomycetales
+planctomycetes
+planktothrix
+planococcaceae
+planococcus
+planococcus bacteria
+plant
+plant viruses
+plantarum
+plectonema
+plectrovirus
+plesiomonas
+pleuropneumoniae
+plum
+plum pox virus
+pneumonia
+pneumoniae
+pneumophila
+pneumotropica
+pneumovirinae
+pneumovirus
+podoviridae
+poliovirus
+polydnaviridae
+polymyxa
+polyomaviridae
+polyomavirus
+pomona
+porcine
+porcine epidemic diarrhea virus
+porcine respiratory and reproductive syndrome virus
+porcine respiratory coronavirus
+porphyromonas
+porphyromonas endodontalis
+porphyromonas gingivalis
+positive
+positive-strand rna viruses
+potexvirus
+potyviridae
+potyvirus
+pox
+poxviridae
+prausnitzii
+prd1
+prevotella
+prevotella intermedia
+prevotella melaninogenica
+prevotella nigrescens
+prevotella ruminicola
+primate
+primate t-lymphotropic virus 1
+primate t-lymphotropic virus 2
+primate t-lymphotropic virus 3
+prochlorococcus
+prochloron
+prochlorophytes
+prochlorothrix
+prophages
+propionibacteriaceae
+propionibacterium
+propionibacterium acnes
+propionibacterium freudenreichii
+propionigenium
+proteobacteria
+proteus
+proteus mirabilis
+proteus penneri
+proteus vulgaris
+providencia
+proviruses
+prowazekii
+pseudoalcaligenes
+pseudoalteromonas
+pseudocatenulatum
+pseudocowpox
+pseudocowpox virus
+pseudomallei
+pseudomonadaceae
+pseudomonas
+pseudomonas aeruginosa
+pseudomonas alcaligenes
+pseudomonas chlororaphis
+pseudomonas fluorescens
+pseudomonas fragi
+pseudomonas mendocina
+pseudomonas oleovorans
+pseudomonas phages
+pseudomonas pseudoalcaligenes
+pseudomonas putida
+pseudomonas stutzeri
+pseudomonas syringae
+pseudonocardia
+pseudotuberculosis
+psittaci
+psychrobacter
+pulmonis
+pumilus
+putida
+putrefaciens
+puumala
+puumala virus
+pylori
+pyogenes
+quintana
+rabbit
+rabies
+rabies virus
+radiation
+radiation leukemia virus
+rahnella
+ralstonia
+ralstonia pickettii
+ralstonia solanacearum
+ranavirus
+ranid
+rappaport
+rat
+rauscher
+rauscher virus
+reassortant
+reassortant viruses
+rectus
+reducing
+regular
+related
+renibacterium
+reoviridae
+reproductive
+resistant
+respiratory
+respiratory syncytial virus, bovine
+respiratory syncytial virus, human
+respiratory syncytial viruses
+respirovirus
+reticuloendotheliosis
+reticuloendotheliosis virus
+reticuloendotheliosis viruses, avian
+retroviridae
+retrovirus
+retroviruses
+retroviruses,
+retroviruses, simian
+reuteri
+rhabdoviridae
+rhadinovirus
+rhamnosus
+rhinovirus
+rhizobiaceae
+rhizobium
+rhizobium etli
+rhizobium leguminosarum
+rhizobium phaseoli
+rhizobium tropici
+rhodobacter
+rhodobacter capsulatus
+rhodobacter sphaeroides
+rhodobacteraceae
+rhodococcus
+rhodococcus equi
+rhodocyclaceae
+rhodomicrobium
+rhodopseudomonas
+rhodospirillaceae
+rhodospirillales
+rhodospirillum
+rhodospirillum centenum
+rhodospirillum rubrum
+rhodothermus
+rhodovulum
+rickettsia
+rickettsia akari
+rickettsia conorii
+rickettsia felis
+rickettsia prowazekii
+rickettsia rickettsii
+rickettsia typhi
+rickettsiaceae
+rickettsiales
+rickettsieae
+rickettsii
+riemerella
+rift
+rift valley fever virus
+rimosus
+rinderpest
+rinderpest virus
+risticii
+river
+rna
+rna phages
+rna viruses
+rodentium
+rods
+rods,
+roniviridae
+roseobacter
+roseolovirus
+roseopersicina
+ross
+ross river virus
+rotavirus
+rous
+rous sarcoma virus
+rubella
+rubella virus
+rubivirus
+rubrum
+rubulavirus
+ruckeri
+rudiviridae
+ruminantium
+ruminants
+ruminiclostridium
+ruminiclostridium cellulolyticum
+ruminicola
+ruminococcus
+saccharopolyspora
+saimiriine
+sakazakii
+sakei
+salivarium
+salivarius
+salmonella
+salmonella arizonae
+salmonella enterica
+salmonella enteritidis
+salmonella paratyphi a
+salmonella paratyphi b
+salmonella paratyphi c
+salmonella phages
+salmonella typhi
+salmonella typhimurium
+salmonicida
+sandfly
+sandfly fever naples virus
+sanguis
+sapovirus
+saprophyticus
+sarcina
+sarcoma
+sarcoma virus, woolly monkey
+sarcoma viruses, feline
+sarcoma viruses, murine
+sars
+sars virus
+sars-cov-2
+satellite
+satellite viruses
+scrofulaceum
+secoviridae
+segnis
+selenomonas
+seminis
+semliki
+semliki forest virus
+sendai
+sendai virus
+sennetsu
+sense
+seoul
+seoul virus
+septicum
+sequiviridae
+sequivirus
+serogroup
+serovar
+serratia
+serratia liquefaciens
+serratia marcescens
+severe
+severe acute respiratory syndrome-related coronavirus
+shaposhnikovii
+sheep
+shewanella
+shewanella putrefaciens
+shiga
+shiga-toxigenic escherichia coli
+shigella
+shigella boydii
+shigella dysenteriae
+shigella flexneri
+shigella sonnei
+siadenovirus
+sicca
+sickness
+simbu
+simbu virus
+simian
+simian foamy virus
+simian immunodeficiency virus
+simian t-lymphotropic virus 1
+simian t-lymphotropic virus 2
+simian t-lymphotropic virus 3
+simian virus 40
+simplexvirus
+sin
+sin nombre virus
+sindbis
+sindbis virus
+sinorhizobium
+sinorhizobium fredii
+sinorhizobium meliloti
+siphoviridae
+skin
+smegmatis
+sobrinus
+solanacearum
+somnus
+sonnei
+sorangium
+sordellii
+sphaeroides
+sphaerotilus
+spheroplasts
+sphingobacterium
+sphingomonadaceae
+sphingomonas
+spirillaceae
+spirillum
+spirochaeta
+spirochaetaceae
+spirochaetales
+spiroplasma
+spiroplasma citri
+spiroplasmataceae
+spirulina
+spleen
+spleen focus-forming viruses
+sporosarcina
+spot
+spumavirus
+sputorum
+sspe
+sspe virus
+st.
+staphylococcaceae
+staphylococcus
+staphylococcus aureus
+staphylococcus capitis
+staphylococcus epidermidis
+staphylococcus haemolyticus
+staphylococcus hominis
+staphylococcus hyicus
+staphylococcus intermedius
+staphylococcus lugdunensis
+staphylococcus phages
+staphylococcus saprophyticus
+stearothermophilus
+stenotrophomonas
+stenotrophomonas maltophilia
+sticklandii
+stigmatella
+stigmatella aurantiaca
+stomatitis
+straight,
+strand
+stranded
+streak
+streptobacillus
+streptococcaceae
+streptococci
+streptococcus
+streptococcus agalactiae
+streptococcus anginosus
+streptococcus bovis
+streptococcus constellatus
+streptococcus equi
+streptococcus gallolyticus
+streptococcus gallolyticus subspecies gallolyticus
+streptococcus gordonii
+streptococcus iniae
+streptococcus intermedius
+streptococcus milleri group
+streptococcus mitis
+streptococcus mutans
+streptococcus oralis
+streptococcus phages
+streptococcus pneumoniae
+streptococcus pyogenes
+streptococcus salivarius
+streptococcus sanguis
+streptococcus sobrinus
+streptococcus suis
+streptococcus thermophilus
+streptomyces
+streptomyces antibioticus
+streptomyces aureofaciens
+streptomyces coelicolor
+streptomyces griseus
+streptomyces lividans
+streptomyces rimosus
+streptomycetaceae
+stutzeri
+subsp.
+subspecies
+subtilis
+subtype
+succinivibrionaceae
+suid
+suipoxvirus
+suis
+sulfur
+sulfur-reducing bacteria
+swine
+symbiosum
+syncytial
+syndrome
+synechococcus
+synechocystis
+synoviae
+syringae
+t-phages
+tannerella
+tannerella forsythia
+tarda
+taylorella
+taylorella equigenitalis
+tectiviridae
+tenacibaculum
+tenericutes
+teno
+tenuivirus
+tertium
+teschovirus
+testosteroni
+tetani
+tetanomorphum
+thauera
+theilovirus
+thermoactinomyces
+thermoanaerobacter
+thermoanaerobacterium
+thermobifida
+thermocellum
+thermocellus
+thermoduric
+thermomonospora
+thermophilus
+thermosynechococcus
+thermotoga
+thermotoga maritima
+thermotoga neapolitana
+thermus
+thermus thermophilus
+thetaiotaomicron
+thiobacillus
+thiocapsa
+thiocapsa roseopersicina
+thiooxidans
+thiothrix
+thiotrichaceae
+thogotovirus
+thuringiensis
+tick
+tobacco
+tobacco mosaic satellite virus
+tobacco mosaic virus
+tobacco necrosis satellite virus
+tobamovirus
+togaviridae
+tombusviridae
+tombusvirus
+torovirus
+torque
+torque teno virus
+tospovirus
+totiviridae
+totivirus
+toxigenic
+trachomatis
+trager
+trager duck spleen necrosis virus
+transmissible
+transmissible gastroenteritis virus
+treponema
+treponema denticola
+treponema pallidum
+trichodesmium
+trichosporium
+tropheryma
+tropici
+tsutsugamushi
+tuberculosis
+tularensis
+tumefaciens
+tumor
+tungrovirus
+turkey
+tymoviridae
+tymovirus
+type
+typhi
+typhimurium
+tyrobutyricum
+ulcerans
+unclassified
+upsaliensis
+urealyticum
+ureaplasma
+ureaplasma urealyticum
+uropathogenic
+uropathogenic escherichia coli
+uukuniemi
+uukuniemi virus
+vaccinia
+vaccinia virus
+vaginalis
+valley
+vancomycin
+vancomycin-resistant enterococci
+vancomycin-resistant staphylococcus aureus
+variabilis
+varicellovirus
+variola
+variola virus
+veillonella
+veillonellaceae
+venezuelan
+veronii
+verrucomicrobia
+vertebrate
+vertebrate viruses
+vesicatoria
+vesicular
+vesicular exanthema of swine virus
+vesicular stomatitis indiana virus
+vesicular stomatitis new jersey virus
+vesiculovirus
+vesivirus
+vibrio
+vibrio alginolyticus
+vibrio cholerae
+vibrio cholerae non-o1
+vibrio cholerae o1
+vibrio cholerae o139
+vibrio mimicus
+vibrio parahaemolyticus
+vibrio vulnificus
+vibrionaceae
+vinelandii
+viral
+virgibacillus
+viridans
+viridans streptococci
+virion
+viroids
+virophages
+virus
+virus,
+viruses
+viruses,
+viruses, unclassified
+viscosus
+visna
+visna-maedi virus
+vitreoscilla
+vulgaris
+vulnificus
+waikavirus
+weissella
+west
+west nile virus
+western
+white
+white spot syndrome virus 1
+wigglesworthia
+wolbachia
+wolinella
+woodchuck
+woolly
+world
+xanthobacter
+xanthomonadaceae
+xanthomonas
+xanthomonas axonopodis
+xanthomonas campestris
+xanthomonas vesicatoria
+xanthus
+xenopi
+xenorhabdus
+xenotropic
+xenotropic murine leukemia virus-related virus
+xipapillomavirus
+xylella
+xylinus
+xylophilus
+yaba
+yaba monkey tumor virus
+yatapoxvirus
+yellow
+yellow fever virus
+yersinia
+yersinia enterocolitica
+yersinia pestis
+yersinia pseudotuberculosis
+yersinia ruckeri
+zika
+zika virus
+zoogloea
+zymomonas

@@ -1,0 +1,401 @@
+abdominal
+abdominal fat
+acne
+acne keloid
+adenoids
+adipose
+adipose tissue
+adipose tissue, beige
+adipose tissue, brown
+adipose tissue, white
+adventitia
+allantois
+amnion
+and
+animal
+ankle
+annulus
+annulus fibrosus
+anterior
+anterior cruciate ligament
+apocrine
+apocrine glands
+apparatus
+articular
+bartholin's
+bartholin's glands
+basement
+basement membrane
+basilar
+basilar membrane
+beige
+body
+body fluid compartments
+bone
+bone and bones
+bone matrix
+bone-implant interface
+bones
+bony
+bony callus
+broad
+broad ligament
+brown
+bruch
+bruch membrane
+bulbourethral
+bulbourethral glands
+bursa
+bursa of fabricius
+callus
+cancellous
+cancellous bone
+capsule
+cardiac
+cartilage
+cells
+cells,
+center
+chief
+chief cells, gastric
+chorioallantoic
+chorioallantoic membrane
+chorion
+chorionic
+chorionic villi
+cicatrix
+cicatrix,
+cicatrix, hypertrophic
+collateral
+collateral ligament, ulnar
+collateral ligaments
+colonic
+colonic pouches
+compartments
+connective
+connective tissue
+continent
+corneal
+cortical
+cortical bone
+created
+cruciate
+dander
+dendritic
+dendritic cells, follicular
+descemet
+descemet membrane
+disc
+ducts
+ebner
+eccrine
+eccrine glands
+elastic
+elastic cartilage
+elastic tissue
+endothelium
+endothelium,
+endothelium, corneal
+endothelium, lymphatic
+endothelium, vascular
+enterochromaffin
+enterochromaffin cells
+enterocytes
+ependyma
+epicardial
+epicardial adipose tissue
+epidermis
+epithelium
+epithelium,
+epithelium, corneal
+esophageal
+esophageal mucosa
+excision
+exocrine
+exocrine glands
+extracellular
+extracellular space
+extraembryonic
+extraembryonic membranes
+eye
+fabricius
+fascia
+fascia lata
+fast
+fat
+fat,
+femur
+fibers,
+fibrocartilage
+fibrosus
+fibularis
+fibularis muscles
+flap
+flaps
+flavum
+fluid
+follicle
+follicular
+free
+free tissue flaps
+gastric
+gastric mucosa
+gastrin
+gastrin-secreting cells
+germinal
+germinal center
+gland
+glands
+glands,
+glomerular
+glomerular basement membrane
+goblet
+goblet cells
+granulation
+granulation tissue
+hair
+hair follicle
+hamstring
+hamstring muscles
+haversian
+haversian system
+human
+hyaline
+hyaline cartilage
+hymen
+hypertrophic
+implant
+interface
+interosseous
+interosseous membrane
+intervertebral
+intervertebral disc
+intestinal
+intestinal mucosa
+intima
+intra
+intra-abdominal fat
+intracellular
+intracellular space
+jelly
+keloid
+knee
+lacrimal
+lacrimal apparatus
+laryngeal
+laryngeal mucosa
+lata
+lateral
+lateral ligament, ankle
+ligament
+ligament,
+ligaments
+ligaments,
+ligaments, articular
+ligamentum
+ligamentum flavum
+liver
+longitudinal
+longitudinal ligaments
+lymph
+lymph nodes
+lymphatic
+lymphoid
+lymphoid tissue
+m cells
+mammary
+mammary glands, animal
+mammary glands, human
+margins
+margins of excision
+matrix
+media
+medial
+medial collateral ligament, knee
+meibomian
+meibomian glands
+membrane
+membranes
+menisci,
+menisci, tibial
+meniscus
+microphysiological
+microphysiological systems
+minor
+mouth
+mouth mucosa
+mucosa
+mucous
+mucous membrane
+muscle
+muscle fibers, fast-twitch
+muscle fibers, skeletal
+muscle fibers, slow-twitch
+muscle spindles
+muscle,
+muscle, skeletal
+muscle, smooth
+muscle, smooth, vascular
+muscle, striated
+muscles
+myelin
+myelin sheath
+myoblasts,
+myoblasts, cardiac
+myocardium
+myocutaneous
+myocutaneous flap
+myocytes,
+myocytes, cardiac
+myofibrils
+myometrium
+nasal
+nasal mucosa
+nerve
+nerve tissue
+neurilemma
+neurons
+node
+nodes
+nucleus
+nucleus pulposus
+olfactory
+olfactory mucosa
+olfactory receptor neurons
+organoids
+palatine
+palatine tonsil
+palmar
+palmar plate
+pancreas,
+pancreas, exocrine
+paneth
+paneth cells
+parenchymal
+parenchymal tissue
+parietal
+parietal cells, gastric
+parotid
+parotid gland
+patches
+patellar
+patellar ligament
+perforator
+perforator flap
+pericardial
+pericardial fluid
+pericardium
+pericytes
+periosteum
+peritoneal
+peritoneal stomata
+peritoneum
+peyer's
+peyer's patches
+pigment
+pigment epithelium of eye
+plantar
+plantar plate
+plate
+pleura
+posterior
+posterior cruciate ligament
+pouches
+prostate
+pulposus
+ranvier's
+ranvier's nodes
+receptor
+recipient
+recipient vessels
+reservoirs,
+respiratory
+respiratory mucosa
+reticulum
+round
+round ligament of femur
+round ligament of liver
+round ligament of uterus
+round ligaments
+sac
+salivary
+salivary ducts
+salivary glands
+salivary glands, minor
+sarcomeres
+sarcoplasmic
+sarcoplasmic reticulum
+sebaceous
+sebaceous glands
+secreting
+seminiferous
+seminiferous epithelium
+sentinel
+sentinel lymph node
+serous
+serous membrane
+sheath
+skeletal
+skeletal muscle ventricle
+slow
+smooth
+smooth,
+somatostatin
+somatostatin-secreting cells
+space
+spindles
+spleen
+stomas
+stomata
+striated
+structures
+subcutaneous
+subcutaneous fat
+subcutaneous fat, abdominal
+subcutaneous tissue
+sublingual
+sublingual gland
+submandibular
+submandibular gland
+surgical
+surgical flaps
+surgical stomas
+surgically
+surgically-created structures
+sweat
+sweat glands
+system
+systems
+tenon
+tenon capsule
+tertiary
+tertiary lymphoid structures
+thymus
+thymus gland
+tibial
+tissue
+tissue,
+tissues
+tonsil
+triangular
+triangular fibrocartilage
+tunica
+tunica intima
+tunica media
+twitch
+ulnar
+urinary
+urinary reservoirs, continent
+urothelium
+uterus
+vascular
+ventricle
+vessels
+villi
+von
+von ebner glands
+wharton
+wharton jelly
+white
+yolk
+yolk sac

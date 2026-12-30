@@ -28,15 +28,21 @@ WORD = re.compile(r"[A-Za-z][A-Za-z\-]{1,}")
 
 SECTIONS_DIR = HERE / "sections"
 SECTION_WORDS = {
-    "anatomy": ("anatomy", "anatomical", "histology", "histological", "surgical", "dissection"),
+    "anatomy": ("anatomy", "anatomical", "surgical", "dissection"),
     "embryology": ("embryology", "embryological", "development", "developmental", "congenital"),
     "physiology": ("physiology", "physiological", "function", "mechanism", "regulation"),
+    "histology": ("histology", "histological", "microscopic", "tissue"),
+    "microbiology": ("microbiology", "microbiological", "bacteriology", "virology", "microbe"),
+    "pharmacology": ("pharmacology", "pharmacological", "drug", "therapeutics", "dose"),
+    "pathology": ("pathology", "pathological", "disease", "disorder", "lesion"),
+    "biochemistry": ("biochemistry", "biochemical", "metabolism", "metabolic", "enzyme"),
 }
 
 
-SECTION_BASE = {"embryology": "anatomy", "histology": "anatomy", "physiology": "anatomy",
-                "pathology": "anatomy", "microbiology": "anatomy", "pharmacology": "anatomy",
-                "biochemistry": "anatomy"}
+SECTION_BASE = {"embryology": ("anatomy", "pathology"), "histology": ("anatomy",),
+                "physiology": ("anatomy",), "pathology": ("anatomy",),
+                "microbiology": ("anatomy",), "pharmacology": ("anatomy",),
+                "biochemistry": ("anatomy",)}
 
 
 def sections_for(topic: str) -> list:
@@ -52,9 +58,9 @@ def sections_for(topic: str) -> list:
         return ["anatomy"]
     out = list(picked)
     for name in picked:
-        base = SECTION_BASE.get(name)
-        if base and base not in out:
-            out.append(base)
+        for base in SECTION_BASE.get(name, ()):
+            if base not in out:
+                out.append(base)
     return out
 
 
