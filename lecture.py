@@ -85,7 +85,7 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
 
 TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
 
-def call(model, parts, cfg=None, tries=5, patience=False):
+def call(model, parts, cfg=None, tries=2, patience=False):
     key = KEY
     _mk = re.search(r"@(\d)$", model)
     if _mk: model, key = model[:-2], KEYS.get(_mk.group(1), "")
@@ -95,7 +95,7 @@ def call(model, parts, cfg=None, tries=5, patience=False):
         req = urllib.request.Request(API.format(model), json.dumps(body).encode(),
               {"Content-Type":"application/json","x-goog-api-key":key})
         try:
-            j = json.loads(urllib.request.urlopen(req, timeout=600).read())
+            j = json.loads(urllib.request.urlopen(req, timeout=120).read())
             c = j["candidates"][0]
             return "".join(p.get("text","") for p in c["content"]["parts"])
         except urllib.error.HTTPError as e:
@@ -103,10 +103,10 @@ def call(model, parts, cfg=None, tries=5, patience=False):
             if e.code == 429:
                 m = re.search(r"retry in ([\d.]+)s", msg)
                 if "PerDay" in msg or "per day" in msg.lower(): raise QuotaPause(msg[:200])
-                time.sleep(min(float(m.group(1)) + 2 if m else 30, 90)); continue
+                time.sleep(min(float(m.group(1)) + 1 if m else 3, 6)); continue
             if e.code in (500, 503, 504):
                 if patience and i < tries - 1:
-                    time.sleep(min(20 * (i + 1), 90) + random.random() * 5); continue   # dedicated-ASR steering: retry the SAME model with backoff before moving on
+                    time.sleep(2); continue   # dedicated-ASR steering: retry the SAME model with backoff before moving on
                 # 503s may count against the free daily quota: one jittered retry, then give up on this model
                 if i == 0: time.sleep(4); continue          # fast fail: the next engine (or Groq) is quicker than waiting
                 raise RuntimeError("model overloaded (503): " + model)
@@ -116,7 +116,7 @@ def call(model, parts, cfg=None, tries=5, patience=False):
                 cfg = None; continue   # a dedicated ASR model may reject generationConfig entirely; retry bare once
             raise
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-            if patience and i < tries - 1: time.sleep(min(20 * (i + 1), 90) + random.random() * 5); continue   # same-model backoff on timeouts too
+            if patience and i < tries - 1: time.sleep(2); continue   # same-model backoff on timeouts too
             raise
         except (KeyError, IndexError): time.sleep(5)
     raise RuntimeError("retries exhausted on " + model)
@@ -214,7 +214,7 @@ def _groq_chat_impl(prompt, as_json=False, max_out=2500, first=None):
         body = {"model": m, "messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": max_out}
         if as_json: body["response_format"] = {"type": "json_object"}
         if "gpt-oss" in m: body["reasoning_effort"] = "low"
-        for i in range(4):
+        for i in range(2):
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
                   {"Content-Type": "application/json", "Authorization": "Bearer " + k, "User-Agent": "lecture-bridge/1.0"})
             try:
@@ -226,10 +226,10 @@ def _groq_chat_impl(prompt, as_json=False, max_out=2500, first=None):
             except urllib.error.HTTPError as e:
                 msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:120]}"
                 if e.code == 429 and "per day" in msg.lower(): break      # this model's daily budget is gone: next model
-                if e.code in (429, 503): time.sleep(20 + 15 * i); continue
+                if e.code in (429, 503): break        # rev64: next model at once, no 20-35 s backoff
                 if e.code == 413: raise TooBig(msg)
                 break
-            except Exception as e: last = f"{m} {e}"; time.sleep(5)
+            except Exception as e: last = f"{m} {e}"; break
     raise RuntimeError("groq text failed: " + str(last))
 
 _OR_ALLOW = [x.strip() for x in os.environ.get("OPENROUTER_ALLOW", "").split(",") if x.strip()]   # optional allow-list (id prefixes); empty = any model that passes the filters
@@ -273,7 +273,7 @@ def openrouter_chat(prompt, as_json=False, max_out=2500, tries_models=4):
             except urllib.error.HTTPError as e:
                 msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:100]}"
                 if e.code == 429 and re.search(r"per.?day|daily", msg, re.I): break
-                if e.code in (429, 502, 503): time.sleep(10 + 10 * i); continue
+                if e.code in (429, 502, 503): raise RuntimeError(f"groq {e.code}: {msg[:100]}")
                 break
             except Exception as e: last = f"{m} {e}"; time.sleep(3)
     raise RuntimeError("openrouter text failed: " + str(last))
@@ -300,23 +300,16 @@ def ghmodels_chat(prompt, as_json=False, max_out=2500):
                 msg = e.read().decode()[:300]; last = f"{m} {e.code} {msg[:100]}"
                 if e.code == 413 or "tokens_limit_reached" in msg: break
                 if e.code == 429 and re.search(r"per.?day|daily|UserByModelByDay", msg, re.I): break
-                if e.code in (429, 502, 503): time.sleep(10 + 10 * i); continue
+                if e.code in (429, 502, 503): raise RuntimeError(f"groq {e.code}: {msg[:100]}")
                 break
             except Exception as e: last = f"{m} {e}"; time.sleep(3)
     raise RuntimeError("github models text failed: " + str(last))
 
 def groq_chat(prompt, as_json=False, max_out=2500, first=None):
-    """text provider chain: Groq models first; when Groq has no key or every model fails (quota), OpenRouter free models take over (if its key exists)."""
-    try: return _groq_chat_impl(prompt, as_json, max_out, first)
-    except TooBig: raise
-    except Exception as e:
-        if (os.environ.get("GHM") or "").strip() == "1" and os.environ.get("GITHUB_MODELS_TOKEN"):
-            print("groq unavailable, github models takes over:", str(e)[:80], file=sys.stderr, flush=True)
-            try: return ghmodels_chat(prompt, as_json, max_out)
-            except Exception as e2: print("github models failed:", str(e2)[:120], file=sys.stderr, flush=True)
-        if not os.environ.get("OPENROUTER_API_KEY"): raise
-        print("groq unavailable, openrouter takes over:", str(e)[:80], file=sys.stderr, flush=True)
-        return openrouter_chat(prompt, as_json, max_out)
+    """One provider per call, no chain (rev64, timed on the 5/12 Renal_8d run: 272 retry lines against
+    73 successes, ~27 of 41 minutes spent waiting on chained fallbacks that kept answering 429). A
+    failed call now raises at once so the caller can decide; nothing is retried behind its back."""
+    return _groq_chat_impl(prompt, as_json, max_out, first)
 
 def split_lines(text, words=700):
     blocks, cur, n = [], [], 0
@@ -354,7 +347,7 @@ def repair_blocks(text, prompt, ratio=(0.85, 1.25), words=500):
         except Exception as e: print("groq repair block failed", str(e)[:100], file=sys.stderr); out.append(b)
     return "\n".join(out)
 
-def groq(path, model="whisper-large-v3", tries=4):
+def groq(path, model="whisper-large-v3", tries=2):
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     last = ""
@@ -369,7 +362,7 @@ def groq(path, model="whisper-large-v3", tries=4):
             last = model + ": " + str((j.get("error") or {}).get("message") or r)[:150]
         except Exception: last = model + ": " + r[:150]
         if "per day" in last.lower() or "daily" in last.lower(): raise QuotaPause(last)   # this model's daily audio budget is gone: caller moves to the next dedicated model
-        time.sleep(min(15 * (i + 1), 60) + random.random() * 5)   # retry the SAME model with backoff before moving on
+        time.sleep(2)   # rev64: one short retry, then the caller moves on
     raise RuntimeError("groq whisper failed: " + last)
 
 GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lectures with inline English medical terms. Repair the raw ASR transcript below.
@@ -390,7 +383,7 @@ def gemini_ts(path, line_words=None):
     for i in range(4):
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions", json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": k})
         try:
-            j = json.loads(urllib.request.urlopen(req, timeout=600).read()); break
+            j = json.loads(urllib.request.urlopen(req, timeout=120).read()); break
         except urllib.error.HTTPError as e:
             msg = e.read().decode()[:300]; last = f"http {e.code}"
             if e.code == 429 and re.search(r"per day|daily|PerDay", msg, re.I): raise QuotaPause(last)
