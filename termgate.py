@@ -26,7 +26,51 @@ LEXICON = HERE / "termlex.tsv"
 WORD = re.compile(r"[A-Za-z][A-Za-z\-]{1,}")
 
 
-def lexicon() -> set:
+SECTIONS_DIR = HERE / "sections"
+SECTION_WORDS = {
+    "anatomy": ("anatomy", "anatomical", "histology", "histological", "surgical", "dissection"),
+    "embryology": ("embryology", "embryological", "development", "developmental", "congenital"),
+    "physiology": ("physiology", "physiological", "function", "mechanism", "regulation"),
+}
+
+
+SECTION_BASE = {"embryology": "anatomy", "histology": "anatomy", "physiology": "anatomy",
+                "pathology": "anatomy", "microbiology": "anatomy", "pharmacology": "anatomy",
+                "biochemistry": "anatomy"}
+
+
+def sections_for(topic: str) -> list:
+    """Which sections a lecture is checked against, from its own title. No title = anatomy.
+
+    A section brings its base with it: an embryology lecture still says kidney, ureter, bladder, so
+    checking it against embryonic structures alone measured worse (55 unknown against 27 flat); with
+    anatomy it measures 26.
+    """
+    t = (topic or "").lower()
+    picked = [name for name, keys in SECTION_WORDS.items() if any(k in t for k in keys)]
+    if not picked:
+        return ["anatomy"]
+    out = list(picked)
+    for name in picked:
+        base = SECTION_BASE.get(name)
+        if base and base not in out:
+            out.append(base)
+    return out
+
+
+def lexicon(sections=None) -> set:
+    if sections:
+        out = set()
+        for name in sections:
+            f = SECTIONS_DIR / f"{name}.txt"
+            if f.exists():
+                out |= {l.strip().lower() for l in f.read_text(encoding="utf-8").splitlines()
+                        if l.strip() and not l.startswith("#")}
+        sup = HERE / "termlex_supplement.txt"
+        if sup.exists():
+            out |= {l.strip().lower() for l in sup.read_text(encoding="utf-8").splitlines()
+                    if l.strip() and not l.startswith("#")}
+        return out
     out = set()
     try:
         out = {l.split("\t")[0].strip().lower()
@@ -88,8 +132,8 @@ def _stems(w: str) -> list:
     return out
 
 
-def unknown_english(text: str) -> list:
-    lex, en = lexicon(), english_words()
+def unknown_english(text: str, sections=None) -> list:
+    lex, en = lexicon(sections), english_words()
     seen = {}
     for w in WORD.findall(text):
         low = w.lower()
@@ -100,11 +144,13 @@ def unknown_english(text: str) -> list:
     return sorted(seen.items(), key=lambda kv: -kv[1])
 
 
-def apply(text: str) -> str:
+def apply(text: str, topic: str = "") -> str:
     """Entry point used by lecture.py: repair, log what is still unknown, return the text."""
+    secs = sections_for(topic)
     table = load_table()
     out, log = repair(text, table)
-    unknown = unknown_english(out)
+    unknown = unknown_english(out, secs)
+    print("TERMGATE sections=%s" % ",".join(secs), flush=True)
     print("TERMGATE repairs=%d %s" % (len(log), json.dumps(log, ensure_ascii=False)), flush=True)
     print("TERMGATE unknown_english=%d %s" % (len(unknown), json.dumps(unknown[:40], ensure_ascii=False)), flush=True)
     return out

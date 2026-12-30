@@ -739,7 +739,7 @@ def build_transcript(src, out, state):
     text = termfix(state, text)   # pin the reconciled transcript: notes/questions iterate on a stable text
     if flag("TERMGATE", "gate"):   # deterministic lexicon gate + per-engine repair table (termgate.py); off unless enabled
         import termgate
-        text = termgate.apply(text)
+        text = termgate.apply(text, os.environ.get("T1_TOPIC", ""))
     # keep 100% of the lecture including the closing prayer (Flow fidelity)
     return text, total, sorted(engines)
 
