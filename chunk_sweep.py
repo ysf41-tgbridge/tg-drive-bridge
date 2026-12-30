@@ -34,7 +34,7 @@ def cut(src, chunks, outdir, tag):
 def main():
     src = pathlib.Path(sys.argv[1])
     out = pathlib.Path(sys.argv[2])
-    sizes = [float(x) for x in sys.argv[3:]] or [30.0, 90.0, 120.0]
+    sizes = [float(x) for x in sys.argv[3:]] or [30.0, 90.0, 120.0, 600.0]
     out.mkdir(parents=True, exist_ok=True)
     from faster_whisper import WhisperModel
     device = "cuda" if os.environ.get("SWEEP_CUDA", "1") == "1" else "cpu"
@@ -56,8 +56,11 @@ def main():
         dt = time.time() - t1
         (out / f"transcript_{int(size)}.txt").write_text(text, encoding="utf-8")
         audio_s = sum(c["end"] - c["start"] for c in chunks)
+        sizes_mb = [round(f.stat().st_size / 1e6, 1) for f in files]
         row = {"size": size, "chunks": len(chunks), "seconds": round(dt, 1),
-               "x_realtime": round(audio_s / dt, 2) if dt else None, "words": len(text.split())}
+               "x_realtime": round(audio_s / dt, 2) if dt else None, "words": len(text.split()),
+               "chunk_mb_max": max(sizes_mb), "chunk_mb_avg": round(sum(sizes_mb) / len(sizes_mb), 1),
+               "over_25mb": any(x > 25 for x in sizes_mb)}
         summary.append(row)
         print("RESULT " + json.dumps(row), flush=True)
     (out / "sweep.json").write_text(json.dumps(summary, indent=1))
