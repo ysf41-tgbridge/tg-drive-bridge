@@ -703,11 +703,17 @@ def cohere_local(path):
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
     if not _COHERE:
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if dev == "cuda" else torch.float32
         _COHERE["proc"] = AutoProcessor.from_pretrained(COHERE_LOCAL_MODEL)
-        _COHERE["model"] = AutoModelForSpeechSeq2Seq.from_pretrained(COHERE_LOCAL_MODEL, torch_dtype=torch.float32)
+        _COHERE["model"] = AutoModelForSpeechSeq2Seq.from_pretrained(COHERE_LOCAL_MODEL, torch_dtype=dtype).to(dev)
         _COHERE["torch"] = torch
+        _COHERE["dev"] = dev
+        print(f"cohere local on {dev} ({dtype})", flush=True)
     torch, proc, model = _COHERE["torch"], _COHERE["proc"], _COHERE["model"]
     inp = proc(audio=str(path), sampling_rate=16000, return_tensors="pt")
+    if _COHERE.get("dev") == "cuda":
+        inp = {k: (v.to("cuda") if hasattr(v, "to") else v) for k, v in inp.items()}
     with torch.no_grad():
         ids = model.generate(**inp, max_new_tokens=2000)
     txt = proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
