@@ -707,13 +707,27 @@ def t1_call(path, prompt, tries=4):
         if j.get("segments") is not None: return j
         last = str((j.get("error") or {}).get("message") or body[:200])
         if "per day" in last.lower() or "audio seconds per day" in last.lower(): raise QuotaPause("groq whisper daily cap: " + last[:120])
+        # rev64e: an hourly audio cap is not a failure - wait exactly as long as Groq says and carry on, so a
+        # long lecture finishes instead of dying at the hour mark.
+        m = re.search(r"try again in ([0-9.]+)m?([0-9.]*)s", last)
+        wait = None
+        if m:
+            wait = float(m.group(1)) * (60 if "m" in last[m.start():m.end()] and m.group(1) else 1) + float(m.group(2) or 0)
+        if wait and wait <= 900:
+            print(f"hourly cap: waiting {int(wait)}s then continuing", flush=True)
+            time.sleep(wait + 2); continue
         time.sleep(min(15 * (i + 1), 60))
     raise RuntimeError("t1 whisper failed: " + last[:150])
 
 def build_transcript_t1(src, out, state):
     """T1 (ASR_T1=1, off by default): local VAD chunks of ~27 s cut in silences, zero overlap, whisper-large-v3 with language unset and a colloquial style line plus a
     per-lecture glossary, deterministic timestamp merge, no text model touches the transcript. Raw per-chunk responses and a manifest go to OUT (lab artifact)."""
-    total = duration(src); spans = asr2.speech_spans(src, dur=total); chunks = asr2.plan_chunks(spans)
+    total = duration(src); spans = asr2.speech_spans(src, dur=total)
+    # rev64e: 27 s chunks cost 56 requests on a 24-minute lecture and 124 on a 52-minute one, and Groq's free
+    # tier allows 100 requests a day - so a long lecture could never finish. 60 s chunks halve the request
+    # count (a 52-minute lecture becomes ~53) and the hourly audio cap, not the request cap, becomes the limit.
+    _t1c = float(os.environ.get("T1_CHUNK") or 60)
+    chunks = asr2.plan_chunks(spans, target=_t1c, cap=_t1c * 1.1)
     seed = [l.strip() for l in open(VOCAB_FILE, encoding="utf-8")] if VOCAB_FILE and os.path.exists(VOCAB_FILE) else t1_title_seed(state, os.environ.get("T1_TITLE", ""))
     print("t1 seed terms:", len(seed), flush=True)
     results, prompts, emitted = [], [], ""
