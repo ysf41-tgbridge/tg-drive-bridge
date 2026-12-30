@@ -30,7 +30,7 @@ jobs:
       - name: pip
         run: pip install -r requirements.txt
       - name: run lecture (timed)
-        env:
+        env: &probeenv
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_B: ${{ secrets.GEMINI_API_KEY_B }}
           GEMINI_KEYS: ${{ secrets.GEMINI_KEYS }}

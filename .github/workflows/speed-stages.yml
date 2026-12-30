@@ -1,0 +1,43 @@
+name: speed-stages
+# Same lecture, same env as speed-probe, but split into the pipeline's own modes so each stage's wall
+# clock is visible in the run's step list while it is still running (the runs API exposes started_at
+# per step; a single monolithic step hides where the time goes).
+on:
+  workflow_dispatch:
+jobs:
+  stages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: system packages
+        timeout-minutes: 6
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils fonts-dejavu-core
+      - name: audio
+        run: curl -sL -o probe.m4a "https://raw.githubusercontent.com/ysf41-tgbridge/cue-term-bias-public/main/renal8d_full.m4a"
+      - name: pip
+        run: pip install -r requirements.txt
+      - name: STAGE verbatim
+        env: &env
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_B: ${{ secrets.GEMINI_API_KEY_B }}
+          GEMINI_KEYS: ${{ secrets.GEMINI_KEYS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          T1_TOPIC: "Renal Anatomy"
+        run: python -u lecture.py probe.m4a out --mode verbatim
+      - name: STAGE notes
+        env: *env
+        run: python -u lecture.py probe.m4a out --mode notes
+      - name: STAGE questions
+        env: *env
+        run: python -u lecture.py probe.m4a out --mode questions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-stages-out
+          path: out/**
+          if-no-files-found: warn
