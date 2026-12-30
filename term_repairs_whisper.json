@@ -1,0 +1,9 @@
+{
+ "note": "Mishearings of the production engine (Whisper/Groq, lab_v3final.txt) on the same lecture, with the term the lecturer said. Conservative: only entries whose source token cannot be a correct word in a medical lecture.",
+ "repairs": [
+  {"heard": "bulindal", "term": "pudendal"},
+  {"heard": "castorization", "term": "catheterization"},
+  {"heard": "semestatic", "term": "sympathetic"},
+  {"heard": "baro-semestatic", "term": "parasympathetic"}
+ ]
+}

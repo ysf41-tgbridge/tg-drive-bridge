@@ -737,6 +737,9 @@ def build_transcript(src, out, state):
     print("STAGE 2 reconcile", flush=True)
     text = cached(state, "transcript2-" + hashlib.md5(raw.encode()).hexdigest(), lambda: monotonic_stamps(dedupe_global(reconcile(state, raw, seams))))
     text = termfix(state, text)   # pin the reconciled transcript: notes/questions iterate on a stable text
+    if flag("TERMGATE", "gate"):   # deterministic lexicon gate + per-engine repair table (termgate.py); off unless enabled
+        import termgate
+        text = termgate.apply(text)
     # keep 100% of the lecture including the closing prayer (Flow fidelity)
     return text, total, sorted(engines)
 

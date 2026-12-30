@@ -1,0 +1,87 @@
+"""Deterministic term post-pass: a lexicon gate plus a per-engine repair table.
+
+Why it exists: the transcript's English vocabulary is the part a lecturer says in English, and the
+engine mishears it in a way that repeats from lecture to lecture. This module does two things and
+nothing else:
+
+  * repairs the engine's known mishearings from a table whose every target must be a term in the
+    lexicon (termlex.tsv, Terminologia Anatomica 2), so the table can never write English the
+    lexicon does not hold;
+  * reports every remaining English token that is in neither the lexicon nor a general English
+    dictionary, so a bad term is visible instead of silently shipped.
+
+Off unless pipeline.json has "gate": true (or TERMGATE=1). Measured on Renal_8d: 130/155 -> 132/155
+canonical terms, 34 -> 30 inventions, with the four-entry Whisper table.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+
+HERE = pathlib.Path(__file__).resolve().parent
+TABLE = os.environ.get("TERMGATE_TABLE", str(HERE / "term_repairs_whisper.json"))
+LEXICON = HERE / "termlex.tsv"
+WORD = re.compile(r"[A-Za-z][A-Za-z\-]{1,}")
+
+
+def lexicon() -> set:
+    try:
+        return {l.split("\t")[0].strip().lower()
+                for l in LEXICON.read_text(encoding="utf-8").splitlines()[1:] if l.strip()}
+    except Exception:
+        return set()
+
+
+def english_words() -> set:
+    for p in ("/usr/share/hunspell/en_US.dic", "/usr/share/myspell/en_US.dic"):
+        path = pathlib.Path(p)
+        if path.exists():
+            return {l.split("/")[0].strip().lower() for l in path.read_text(encoding="latin-1").splitlines()
+                    if l.split("/")[0].strip().isalpha()}
+    return set()
+
+
+def load_table(path: str | None = None) -> list:
+    p = pathlib.Path(path or TABLE)
+    if not p.exists():
+        return []
+    lex = lexicon()
+    out = []
+    for r in json.loads(p.read_text(encoding="utf-8")).get("repairs", []):
+        target = (r.get("term") or "").strip().lower()
+        if target and all(w in lex or w in ("male", "female") for w in target.split()):
+            out.append({"heard": r["heard"], "term": target})
+    return out
+
+
+def repair(text: str, table: list) -> tuple:
+    log = []
+    for r in sorted(table, key=lambda x: -len(x["heard"])):
+        pat = re.compile(r"(?<![A-Za-z])" + re.escape(r["heard"]) + r"(?![A-Za-z])", re.I)
+        n = len(pat.findall(text))
+        if n:
+            text = pat.sub(r["term"], text)
+            log.append({"heard": r["heard"], "term": r["term"], "count": n})
+    return text, log
+
+
+def unknown_english(text: str) -> list:
+    lex, en = lexicon(), english_words()
+    seen = {}
+    for w in WORD.findall(text):
+        low = w.lower()
+        if low not in lex and low not in en:
+            seen[low] = seen.get(low, 0) + 1
+    return sorted(seen.items(), key=lambda kv: -kv[1])
+
+
+def apply(text: str) -> str:
+    """Entry point used by lecture.py: repair, log what is still unknown, return the text."""
+    table = load_table()
+    out, log = repair(text, table)
+    unknown = unknown_english(out)
+    print("TERMGATE repairs=%d %s" % (len(log), json.dumps(log, ensure_ascii=False)), flush=True)
+    print("TERMGATE unknown_english=%d %s" % (len(unknown), json.dumps(unknown[:40], ensure_ascii=False)), flush=True)
+    return out

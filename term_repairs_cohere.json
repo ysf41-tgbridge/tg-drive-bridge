@@ -1,0 +1,13 @@
+{
+ "note": "Engine mishearings seen in Renal_8d (audio_chain/transcript_dfn3.txt) with the term the lecturer said. Every target must exist in the lexicon; entries that fail validation are dropped at load time. Same mechanism as latin_repairs.json, per-lecture table.",
+ "repairs": [
+  {"heard": "benight", "term": "penile", "why": "external urethral opening ... benight part (the penile part)"},
+  {"heard": "bonyndal", "term": "pudendal", "why": "internal bonyndal (internal pudendal)"},
+  {"heard": "mucosis", "term": "meatus", "why": "internal urethral mucosis (meatus)"},
+  {"heard": "meliorithra", "term": "male urethra", "why": "lecture title, Anatomy of Meliorithra"},
+  {"heard": "reduct", "term": "duct", "why": "ejaculate reduct (ejaculatory duct)"},
+  {"heard": "pre-prosthetic", "term": "pre-prostatic", "why": "Pre-Prosthetic Part"},
+  {"heard": "seconding", "term": "sphincter", "why": "seconding here around the membranous part"},
+  {"heard": "veicular", "term": "navicular", "why": "veicular fossa inside the glans (navicular fossa)"}
+ ]
+}
