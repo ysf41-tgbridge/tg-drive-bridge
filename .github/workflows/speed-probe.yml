@@ -33,6 +33,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_B: ${{ secrets.GEMINI_API_KEY_B }}
+          GEMINI_KEYS: ${{ secrets.GEMINI_KEYS }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           T1_TOPIC: ${{ github.event.inputs.topic }}
           IMAGES: "1"

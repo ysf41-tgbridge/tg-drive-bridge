@@ -6,7 +6,11 @@ Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.stat
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib, random
 
 KEY = os.environ.get("GEMINI_API_KEY", "")
-KEYS = {}   # standing rule (Yusuf, Dec 3 2026, via main): ONE account, ONE project - never rotate projects/keys to evade quota. Single GEMINI_API_KEY only; on exhaustion the run stops and cached progress resumes after the reset.
+KEYS = {}
+# Key rotation (Yusuf, 30 Dec, his own words: "هتقلب بينهم ... لما واحد يخلص التاني بعده عالطول" - rotate
+# between them, when one is finished move to the next immediately). This replaces the Dec 3 single-key rule.
+# Every key is tried in order; an exhausted key is dropped for the rest of the run and the SAME request
+# moves to the next key at once, so the run never waits for a reset.
 # Steering (Yusuf, Dec 3 11:32 via main, voice note): audio is transcribed ONLY by dedicated transcription models. On a 503 or
 # timeout, retry the SAME model with backoff before moving to the next dedicated model; never fall back to a general chat model.
 GEMINI_ASR = "gemini-3.5-transcribe"   # dedicated speech-to-text, code-switches Arabic<->English natively; free tier ~3 RPM / 10K TPM
@@ -85,8 +89,24 @@ PROMPT = ("Transcribe this lecture excerpt verbatim, exactly as spoken. The spea
 
 TAIL_WORDS = 30   # previous-chunk words passed as read-only continuation context
 
+def _key_pool():
+    raw = os.environ.get("GEMINI_KEYS") or ""
+    pool = [k.strip() for k in re.split(r"[,\n]", raw) if k.strip()]
+    for env in ("GEMINI_API_KEY", "GEMINI_API_KEY_B"):
+        v = (os.environ.get(env) or "").strip()
+        if v and v not in pool: pool.append(v)
+    return pool
+
+KEY_POOL = _key_pool()
+KEY_DEAD = set()
+
+def next_key():
+    for k in KEY_POOL:
+        if k not in KEY_DEAD: return k
+    return None
+
 def call(model, parts, cfg=None, tries=2, patience=False):
-    key = KEY
+    key = next_key() or KEY
     _mk = re.search(r"@(\d)$", model)
     if _mk: model, key = model[:-2], KEYS.get(_mk.group(1), "")
     for i in range(tries):
@@ -100,10 +120,12 @@ def call(model, parts, cfg=None, tries=2, patience=False):
             return "".join(p.get("text","") for p in c["content"]["parts"])
         except urllib.error.HTTPError as e:
             msg = e.read().decode()
-            if e.code == 429:
-                m = re.search(r"retry in ([\d.]+)s", msg)
-                if "PerDay" in msg or "per day" in msg.lower(): raise QuotaPause(msg[:200])
-                time.sleep(min(float(m.group(1)) + 1 if m else 3, 6)); continue
+            if e.code == 429:   # rotate: this key is done for now, the next one takes the same request at once
+                KEY_DEAD.add(key)
+                key = next_key()
+                if not key: raise QuotaPause(msg[:200])
+                print(f"key rotated, {len(KEY_DEAD)} exhausted, {len(KEY_POOL) - len(KEY_DEAD)} left", flush=True)
+                continue
             if e.code in (500, 503, 504):
                 if patience and i < tries - 1:
                     time.sleep(2); continue   # dedicated-ASR steering: retry the SAME model with backoff before moving on
@@ -393,7 +415,7 @@ GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lecture
 6. Output ONLY the repaired transcript."""
 def gemini_ts(path, line_words=None):
     """rev63l config A (Fable/main): gemini-3.5-transcribe via the interactions API with word timestamps; [MM:SS] stamps are built here from word offsets (chunk-relative). No custom_vocabulary (400 when combined)."""
-    k = os.environ.get("GEMINI_API_KEY", ""); lw = int(line_words or os.environ.get("GTS_LINE", 30))
+    k = next_key() or os.environ.get("GEMINI_API_KEY", ""); lw = int(line_words or os.environ.get("GTS_LINE", 30))
     b64 = base64.b64encode(open(path, "rb").read()).decode()
     body = {"model": GEMINI_ASR, "input": [{"type": "audio", "data": b64, "mime_type": "audio/ogg"}],
             "generation_config": {"transcription_config": {"mode": {"type": "verbatim", "timestamp_granularities": ["word"]}}}}
@@ -404,9 +426,13 @@ def gemini_ts(path, line_words=None):
             j = json.loads(urllib.request.urlopen(req, timeout=120).read()); break
         except urllib.error.HTTPError as e:
             msg = e.read().decode()[:300]; last = f"http {e.code}"
-            if e.code == 429 and re.search(r"per day|daily|PerDay", msg, re.I): raise QuotaPause(last)
+            if e.code == 429:   # rotate instead of waiting
+                KEY_DEAD.add(k); k = next_key()
+                if not k: raise QuotaPause(last)
+                print(f"ts key rotated, {len(KEY_DEAD)} exhausted", flush=True)
+                continue
         except Exception as e: last = str(e)[:100]
-        time.sleep(min(15 * (i + 1), 60) + random.random() * 5)
+        time.sleep(2)
     else: raise RuntimeError("gemini ts failed: " + str(last))
     words = []
     for st in j.get("steps") or []:
