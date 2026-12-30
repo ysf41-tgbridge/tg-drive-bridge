@@ -1,0 +1,48 @@
+name: speed-probe
+# Times the pipeline on a fixed lecture (Renal_8d audio from the public research repo) with no Telegram
+# in the path, so a speed change can be read off the log's own timestamps. No writes to the user's chat.
+on:
+  workflow_dispatch:
+    inputs:
+      audio:
+        required: false
+        default: "https://raw.githubusercontent.com/ysf41-tgbridge/cue-term-bias-public/main/renal8d_full.m4a"
+      topic:
+        required: false
+        default: "Renal Anatomy"
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: system packages (ffmpeg, fonts)
+        timeout-minutes: 6
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils fonts-dejavu-core
+      - name: audio
+        run: curl -sL -o probe.m4a "${{ github.event.inputs.audio }}" && ls -la probe.m4a
+      - name: pip
+        run: pip install -r requirements.txt
+      - name: run lecture (timed)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_B: ${{ secrets.GEMINI_API_KEY_B }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          T1_TOPIC: ${{ github.event.inputs.topic }}
+          IMAGES: "1"
+        run: |
+          echo "PROBE START $(date -u +%H:%M:%S)"
+          python lecture.py probe.m4a out --mode all
+          echo "PROBE END $(date -u +%H:%M:%S)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-probe-out
+          path: out/**
+          if-no-files-found: warn
