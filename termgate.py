@@ -94,13 +94,23 @@ def lexicon(sections=None) -> set:
     return out
 
 
+ENGLISH = HERE / "english_words.txt"
+
+
 def english_words() -> set:
+    """The general-English filter. hunspell first; the bundled word list is what the image's
+    hunspell leaves out - it has kidney and ureter but not after, only, per, distended."""
+    out = set()
     for p in ("/usr/share/hunspell/en_US.dic", "/usr/share/myspell/en_US.dic"):
         path = pathlib.Path(p)
         if path.exists():
-            return {l.split("/")[0].strip().lower() for l in path.read_text(encoding="latin-1").splitlines()
-                    if l.split("/")[0].strip().isalpha()}
-    return set()
+            out = {l.split("/")[0].strip().lower() for l in path.read_text(encoding="latin-1").splitlines()
+                   if l.split("/")[0].strip().isalpha()}
+            break
+    if ENGLISH.exists():
+        out |= {l.strip().lower() for l in ENGLISH.read_text(encoding="utf-8").splitlines()
+                if l.strip() and not l.startswith("#")}
+    return out
 
 
 def load_table(path: str | None = None) -> list:
