@@ -73,13 +73,26 @@ def repair(text: str, table: list) -> tuple:
     return text, log
 
 
+def _stems(w: str) -> list:
+    """hunspell's dictionary holds stems, not inflections: relations is relation + the affix rules."""
+    out = [w]
+    for suf in ("s", "es", "ed", "ing", "ly", "ies"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            out.append(w[: -len(suf)])
+    if w.endswith("ies"):
+        out.append(w[:-3] + "y")
+    return out
+
+
 def unknown_english(text: str) -> list:
     lex, en = lexicon(), english_words()
     seen = {}
     for w in WORD.findall(text):
         low = w.lower()
-        if low not in lex and low not in en:
-            seen[low] = seen.get(low, 0) + 1
+        forms = _stems(low)
+        if any(f in lex or f in en for f in forms):
+            continue
+        seen[low] = seen.get(low, 0) + 1
     return sorted(seen.items(), key=lambda kv: -kv[1])
 
 
