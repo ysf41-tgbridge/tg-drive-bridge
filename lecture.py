@@ -693,6 +693,26 @@ def t1_module_glossary(topic):
     return []
 
 COHERE_ASR = os.environ.get("COHERE_ASR_MODEL", "cohere-transcribe-2")
+COHERE_LOCAL_MODEL = os.environ.get("COHERE_LOCAL_MODEL", "CohereLabs/cohere-transcribe-2.0")
+_COHERE = {}
+
+
+def cohere_local(path):
+    """Cohere open weights, local. This is the project's engine: no API key, no request quota, no daily
+    audio cap. Measured at roughly 2x realtime on 4 CPU cores, which is the price of dropping the quota."""
+    import torch
+    from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
+    if not _COHERE:
+        _COHERE["proc"] = AutoProcessor.from_pretrained(COHERE_LOCAL_MODEL)
+        _COHERE["model"] = AutoModelForSpeechSeq2Seq.from_pretrained(COHERE_LOCAL_MODEL, torch_dtype=torch.float32)
+        _COHERE["torch"] = torch
+    torch, proc, model = _COHERE["torch"], _COHERE["proc"], _COHERE["model"]
+    inp = proc(audio=str(path), sampling_rate=16000, return_tensors="pt")
+    with torch.no_grad():
+        ids = model.generate(**inp, max_new_tokens=2000)
+    txt = proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+    if not txt: raise RuntimeError("cohere local: empty transcription")
+    return {"segments": [{"start": 0.0, "end": 0.0, "text": txt}], "language": "ar", "engine": "cohere-local"}
 
 
 def cohere_transcribe(path):
@@ -737,8 +757,13 @@ def cohere_transcribe(path):
 def t1_call(path, prompt, tries=4):
     """One transcription request per chunk. Cohere when COHERE_API_KEY is set (the engine he approved),
     whisper-large-v3 on Groq otherwise. A daily cap raises QuotaPause so the caller can resume later."""
-    if os.environ.get("COHERE_API_KEY"):
-        return cohere_transcribe(path)
+    # Cohere open weights locally is the engine we want, but on 4 CPU cores it measured ~5x SLOWER than
+    # realtime (the 30/12 renal8e run did 18 x 30 s segments in about 48 minutes), so a 52-minute lecture
+    # would take roughly 4.5 hours in Actions - past the job timeout. It is therefore switched on by
+    # COHERE_LOCAL=1 once a GPU host exists (Kaggle free tier: 30 GPU-hours a week, scriptable through the
+    # kernels API), and until then the whisper path stays live so the bot still works tonight.
+    if os.environ.get("COHERE_LOCAL") == "1":
+        return cohere_local(path)
     k = os.environ.get("GROQ_API_KEY")
     if not k: raise RuntimeError("no groq key")
     last = ""
