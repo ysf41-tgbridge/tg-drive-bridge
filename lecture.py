@@ -726,8 +726,12 @@ def build_transcript_t1(src, out, state):
     # rev64e: 27 s chunks cost 56 requests on a 24-minute lecture and 124 on a 52-minute one, and Groq's free
     # tier allows 100 requests a day - so a long lecture could never finish. 60 s chunks halve the request
     # count (a 52-minute lecture becomes ~53) and the hourly audio cap, not the request cap, becomes the limit.
-    _t1c = float(os.environ.get("T1_CHUNK") or 60)
-    chunks = asr2.plan_chunks(spans, target=_t1c, cap=_t1c * 1.1)
+    # rev64f: silence-aligned cuts, WhisperX-style, at a 75 s target inside the 60-90 s window. asr2.speech_spans
+    # is the local VAD (ffmpeg silencedetect at -35 dB) and plan_chunks only ever cuts in a detected silence,
+    # never inside speech, so a chunk boundary cannot fall mid-word. Independent chunks, so they can run in
+    # parallel; 75 s keeps a 52-minute lecture near 42 requests.
+    _t1c = float(os.environ.get("T1_CHUNK") or 75)
+    chunks = asr2.plan_chunks(spans, target=_t1c, cap=_t1c * 1.2)
     seed = [l.strip() for l in open(VOCAB_FILE, encoding="utf-8")] if VOCAB_FILE and os.path.exists(VOCAB_FILE) else t1_title_seed(state, os.environ.get("T1_TITLE", ""))
     print("t1 seed terms:", len(seed), flush=True)
     results, prompts, emitted = [], [], ""
