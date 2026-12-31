@@ -12,10 +12,18 @@ def _j(r):
         if r.startswith("```"): r = re.sub(r"^```(?:json)?|```$", "", r).strip()
         r = json.loads(r)
     return r if isinstance(r, dict) else {}
-def groq(p):
-    try: return _j(lecture.groq_chat(p, as_json=True))
-    except Exception as e:
-        print("v3 groq call failed:", str(e)[:100], flush=True); return {}
+def groq(p, mo=2500, tries=2):
+    """One block call in JSON mode. A parse failure here is almost always a truncated object (the reply hit
+    max_tokens mid-edit), so the retry re-sends the SAME request with double the output budget instead of
+    dropping this block's proposals for the whole lecture."""
+    last = ""
+    for a in range(tries):
+        try: return _j(lecture.groq_chat(p, as_json=True, max_out=(mo if a == 0 else mo * 2)))
+        except Exception as e:
+            last = str(e)[:100]
+            print("v3 groq call failed (try %d/%d):" % (a + 1, tries), last, flush=True)
+            if a + 1 < tries: time.sleep(2)
+    return {}
 def slug(s): return re.sub(r"[^a-z0-9]+", "-", (s or "general").lower()).strip("-")[:40] or "general"
 def valid_edit(span, en, text_line=None):
     toks = span.split()
@@ -42,14 +50,18 @@ def detector(text):
     lines = text.split("\n"); props = []
     for b in range(0, len(lines), 20):
         blk = lines[b:b + 20]; body = "\n".join("%d|%s" % (i, TS.sub("", l)) for i, l in enumerate(blk))
-        r = groq("Egyptian Arabic medical lecture, noisy ASR. Some English medical terms were written in Arabic letters (phonetic spelling, e.g. كيدني = kidney) or garbled. For each such span propose the exact English term. Rules: the span must be copied EXACTLY from the line (1-3 consecutive words); only genuine English medical/anatomical terms; do not translate ordinary Arabic words; do not guess if unsure. Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}. Lines:\n" + body)
+        r = groq("Egyptian Arabic medical lecture, noisy ASR. Some English medical terms were written in Arabic letters (phonetic spelling, e.g. كيدني = kidney) or garbled. For each such span propose the exact English term. Rules: the span must be copied EXACTLY from the line (1-3 consecutive words); only genuine English medical/anatomical terms; do not translate ordinary Arabic words; do not guess if unsure. Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}. Lines:\n" + body, mo=6000)
         for e in r.get("edits") or []:
             if isinstance(e, dict) and "span" in e and "english" in e: props.append(("det", str(e["span"]).strip(), str(e["english"]).strip().lower()))
     return props
-def gem(prompt, body, mo=30000):
-    try: return lecture.gemini_json(prompt, body, max_out=mo, think="medium")
-    except Exception as e:
-        print("v3 gemini call failed:", str(e)[:100], flush=True); return {}
+def gem(prompt, body, mo=30000, tries=2):
+    """Same rule for the Gemini proposers: one failed call must not silently delete a third of the proposals."""
+    for a in range(tries):
+        try: return lecture.gemini_json(prompt, body, max_out=mo, think="medium")
+        except Exception as e:
+            print("v3 gemini call failed (try %d/%d):" % (a + 1, tries), str(e)[:100], flush=True)
+            if a + 1 < tries: time.sleep(2)
+    return {}
 def fullctx(text, hint):
     lines = text.split("\n"); body = "\n".join("%d|%s" % (i, TS.sub("", l)) for i, l in enumerate(lines))
     r = gem("This is the complete noisy ASR transcript (Egyptian Arabic with English medical terms) of ONE medical lecture. Use your understanding of the whole lecture to find English medical terms that the ASR wrote in Arabic letters or garbled, and give the exact standard English term. Rules: span copied EXACTLY from the line, 1-3 consecutive words; only genuine English medical terms that the lecturer evidently said; never translate ordinary Arabic words; never add content that was not said; skip when unsure. Possible terms (hint only): " + "; ".join(hint[:250]) + ". Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", body)
@@ -99,6 +111,7 @@ def improve(text, title, out_dir, prior_dir="priors", write_prior=False):
         print("v3: restoration applied", log["restore_applied"], flush=True)
         props = detector(t1) + fullctx(t1, gl) + debate(t1, topic)
         log["proposals"] = [list(p) for p in props]
+        print("v3: proposals by proposer", dict(collections.Counter(t for t, _, _ in props)), flush=True)
         final = consensus(t1, props, log)
         if lecture.flag("AR_FIX", "arfix"):   # Arabic letter repair: phrase library + two-proposer consensus proofread; replace-only, logged
             try:
