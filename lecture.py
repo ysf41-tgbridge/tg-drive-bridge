@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Free lecture pipeline: audio -> verbatim / medical notes / important questions PDFs.
-Engines (all free tier): audio is transcribed ONLY by dedicated transcription models - Gemini 3.5 Transcribe (primary), Groq whisper-large-v3 / whisper-large-v3-turbo (overflow) - never general chat/flash models (Yusuf, Dec 3 11:32 via main). General models are used only for TEXT work (notes, questions, whisper repair).
+Engine: audio is transcribed by ONE engine, Cohere open weights (CohereLabs/cohere-transcribe-2.0), locally on a GPU. There is no Whisper path and no fallback engine: if Cohere is unavailable the run stops (Yusuf, Dec 3 11:32 via main). General models are used only for TEXT work (notes, questions, whisper repair).
 Usage: lecture.py AUDIO OUTDIR [--mode verbatim|notes|questions|all]
 Env: GEMINI_API_KEY, optional GROQ_API_KEY. State and cache live in OUTDIR/.state (resumable)."""
 import os, sys, re, json, time, base64, hashlib, subprocess, html, urllib.request, urllib.error, argparse, pathlib, random
@@ -14,7 +14,7 @@ KEYS = {}
 # Steering (Yusuf, Dec 3 11:32 via main, voice note): audio is transcribed ONLY by dedicated transcription models. On a 503 or
 # timeout, retry the SAME model with backoff before moving to the next dedicated model; never fall back to a general chat model.
 GEMINI_ASR = "gemini-3.5-transcribe"   # dedicated speech-to-text, code-switches Arabic<->English natively; free tier ~3 RPM / 10K TPM
-GROQ_WHISPER = ["whisper-large-v3", "whisper-large-v3-turbo"]   # dedicated-ASR overflow (Arabic-capable); English terms come back via the text-only repair below
+GROQ_WHISPER = []   # retired: no Whisper model is ever requested   # dedicated-ASR overflow (Arabic-capable); English terms come back via the text-only repair below
 TEXT_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]  # text-only work spends lite quota first
 
 def pt_today():
@@ -387,32 +387,11 @@ def repair_blocks(text, prompt, ratio=(0.85, 1.25), words=500):
         except Exception as e: print("groq repair block failed", str(e)[:100], file=sys.stderr); out.append(b)
     return "\n".join(out)
 
-def groq(path, model="whisper-large-v3", tries=2):
-    k = os.environ.get("GROQ_API_KEY")
-    if not k: raise RuntimeError("no groq key")
-    last = ""
-    for i in range(tries):
-        r = subprocess.run(["curl","-s","--max-time","600","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
-            "-F","model="+model,"-F","file=@"+path,"-F","response_format=verbose_json","-F","language=ar","-F","temperature=0"],
-            capture_output=True, text=True).stdout
-        try:
-            j = json.loads(r)
-            if j.get("segments"):
-                return "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text'].strip()}" for s in j["segments"])
-            last = model + ": " + str((j.get("error") or {}).get("message") or r)[:150]
-        except Exception: last = model + ": " + r[:150]
-        if "per day" in last.lower() or "daily" in last.lower(): raise QuotaPause(last)   # this model's daily audio budget is gone: caller moves to the next dedicated model
-        time.sleep(2)   # rev64: one short retry, then the caller moves on
-    raise RuntimeError("groq whisper failed: " + last)
+def groq(path, model="", tries=2):
+    """Removed: this posted audio to Groq's whisper endpoints. No ASR request leaves the pipeline
+    for any engine other than Cohere."""
+    raise RuntimeError("the ASR engine is Cohere open weights only; the Whisper request path is removed")
 
-GROQ_REPAIR = """You are a medical transcript editor for Egyptian Arabic lectures with inline English medical terms. Repair the raw ASR transcript below.
-1. Restore English terms: Arabic-transliterated English medical terms go back to exact English spelling in place.
-2. Fix clipped or misheard terms using the glossary and the medical context.
-3. Keep Egyptian Arabic as spoken: do NOT convert to Modern Standard Arabic, do NOT translate English terms to Arabic. Keep Quran/hadith with diacritics.
-3a. NEVER replace a word with "..." or any placeholder and never drop an unclear word: when unsure, keep the word exactly as it appears in the input. (fired rev60: repair redacted uncertain terms with ellipses)
-4. Keep everything: no summary, no omitted repetitions, keep every [MM:SS] stamp and the order.
-5. Plain text only: no markdown, no bold, no asterisks, no headers.
-6. Output ONLY the repaired transcript."""
 def gemini_ts(path, line_words=None):
     """rev63l config A (Fable/main): gemini-3.5-transcribe via the interactions API with word timestamps; [MM:SS] stamps are built here from word offsets (chunk-relative). No custom_vocabulary (400 when combined)."""
     k = next_key() or os.environ.get("GEMINI_API_KEY", ""); lw = int(line_words or os.environ.get("GTS_LINE", 30))
@@ -450,77 +429,13 @@ def gemini_ts(path, line_words=None):
     return "\n".join(lines)
 
 def _transcribe_chunk_impl(state, path, tag, prev_tail="", first="gemini"):
-    """Dedicated transcription models only (Yusuf Dec 3 11:32 steering via main). Order: gemini-3.5-transcribe
-    (same-model retries with backoff on 503/timeout), then Groq whisper-large-v3 then whisper-large-v3-turbo
-    (same-model backoff, then the next dedicated model), then QuotaPause when every dedicated model is
-    daily-capped. General chat/flash models never touch audio."""
-    data = base64.b64encode(open(path,"rb").read()).decode()
-    ptext = PROMPT
-    if prev_tail:
-        ptext += ("\nThe previous excerpt ended with these exact words:\n«" + prev_tail + "»\n"
-                  "Continue verbatim from the exact next spoken word; do NOT repeat or re-transcribe those words.")
-    vocab = load_vocab()
-    if vocab: ptext += "\nGlossary (keep this exact spelling when these terms are said):\n" + "\n".join(vocab)
-    dur_s = duration(path); min_w = int(dur_s / 60 * float(os.environ.get("MIN_WPM", 95)))
-    ptext += (f"\nThis excerpt is {dur_s/60:.1f} minutes long. A complete transcript of continuous speech has roughly {int(dur_s/60*110)} words. "
-              "Transcribe to the very end of the audio; do not stop early, do not summarise, do not skip any passage.")
-    parts = [{"text": ptext}, {"inline_data":{"mime_type":"audio/ogg","data":data}}]
-    best = None
-    paused = False
-    ex = exhausted(state)
-    if first == "whisper":   # rev63k: lab switch for Fable's acceptance-gate comparison (whisper first)
-        paused = True
-    elif GEMINI_ASR not in ex:
-        try:
-            res = cached(state, tag + GEMINI_ASR + PROMPT + str(dur_s) + first, lambda: ({"engine": GEMINI_ASR + "+ts", "text": gemini_ts(path)} if first == "geminits" else {"engine": GEMINI_ASR, "text": call(GEMINI_ASR, parts, {"temperature": 0}, tries=4, patience=True)}))   # key excludes prev_tail: with overlap cuts the tail only nudges wording, and including it makes every clean() change invalidate ALL downstream chunk caches (fired rev57: full re-transcribe lottery)
-            w = len(re.findall(r"[^\s\[\]\d:]+", re.sub(r"\[\d+:\d+\]", " ", res["text"])))
-            if w >= min_w * 0.85:   # dedicated ASR counts leaner than chat models (fired rev59: 428<438 and 435<440 fell to whisper on a 1-2% margin); a real shortfall like 315<429 still falls
-                if os.environ.get("GROQ_API_KEY"):   # the dedicated ASR writes English terms in Arabic script (fired rev59): restore them with the same text-only repair whisper gets
-                    fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab())
-                    res = {"engine": GEMINI_ASR + "+repair", "text": repair_blocks(res["text"], fix)}
-                return res
-            print(f"chunk too short on {GEMINI_ASR}: {w} words < {min_w}; falling to whisper", file=sys.stderr, flush=True)
-            if best is None or w > best[0]: best = (w, res)
-        except QuotaPause:
-            paused = True; mark_exhausted(state, GEMINI_ASR)
-        except Exception as e: print("engine failed", GEMINI_ASR, str(e)[:120], file=sys.stderr)
-    else: paused = True   # known daily-capped today (Pacific)
-    if os.environ.get("GROQ_API_KEY"):   # overflow: dedicated Groq whisper models + text-only repair, so the job never waits for the reset
-        def g():
-            raw = None; q = None
-            for wm in GROQ_WHISPER:
-                try: raw = groq(path, wm); break
-                except QuotaPause as e: q = e; continue   # this whisper model's daily budget is gone: next dedicated model
-                except Exception as e: print("whisper failed", str(e)[:120], file=sys.stderr); continue
-            if raw is None:
-                if q is not None: raise QuotaPause(str(q)[:150])
-                raise RuntimeError("all dedicated transcription models failed")
-            fix = GROQ_REPAIR + "\n\nGLOSSARY:\n" + "\n".join(load_vocab()) + "\n\nPREVIOUS CHUNK TAIL (context only, do not repeat):\n" + prev_tail
-            out = repair_blocks(raw, fix)
-            if out == raw and GEMINI_TEXT_FALLBACK:
-                for m in TEXT_CHAIN:
-                    try:
-                        o = call(m, [{"text": fix + "\n\nTRANSCRIPT:\n" + raw}], {"temperature": 0, "thinkingConfig": {"thinkingLevel": "low"}})
-                        if 0.8 < len(o) / max(len(raw), 1) < 1.25: return o
-                    except Exception as e: print("groq repair failed", m, str(e)[:100], file=sys.stderr)
-            return out
-        try:
-            return cached(state, tag + "groqrep3", lambda: {"engine": "groq-whisper+repair (overflow)", "text": g()})   # r2: repair prompt gained the no-markdown rule (never trust a cached value from an older prompt)
-        except QuotaPause: paused = True
-    if best is not None and best[0] >= min_w * 0.6: return best[1]
-    if paused:
-        raise QuotaPause("dedicated transcription models hit their daily free quota; pausing for cron resume")
-    raise RuntimeError("no dedicated transcription engine available")
+    """Removed: this was the Gemini-then-Groq-whisper chunk transcriber. The pipeline has one ASR
+    engine now, so any call here is a configuration error and stops the run."""
+    raise RuntimeError("the ASR engine is Cohere open weights only; the Whisper transcription path is removed")
 
 def transcribe_chunk(state, path, tag, prev_tail=""):
-    """rev64 engine order (Fable acceptance gate, main 3:17 PM; overlap-8 real-audio comparison): whisper-large-v3 first (turbo for capacity, inside the Groq model list),
-    gemini-3.5-transcribe only as overflow when every Groq whisper model fails or is daily-capped. ASR_FIRST=gemini|geminits are lab arms."""
-    first = (os.environ.get("ASR_FIRST", "") or "whisper").strip()
-    if first == "whisper":
-        try: return _transcribe_chunk_impl(state, path, tag, prev_tail, "whisper")
-        except Exception as e: print("whisper path unavailable, gemini overflow:", str(e)[:100], file=sys.stderr, flush=True)
-        return _transcribe_chunk_impl(state, path, tag, prev_tail, "gemini")
-    return _transcribe_chunk_impl(state, path, tag, prev_tail, first)
+    """Removed with _transcribe_chunk_impl: one ASR engine only."""
+    raise RuntimeError("the ASR engine is Cohere open weights only; the Whisper transcription path is removed")
 
 def clean(t):
     t = html.unescape(html.unescape(t))
@@ -761,42 +676,14 @@ def cohere_transcribe(path):
 
 
 def t1_call(path, prompt, tries=4):
-    """One transcription request per chunk. Cohere when COHERE_API_KEY is set (the engine he approved),
-    whisper-large-v3 on Groq otherwise. A daily cap raises QuotaPause so the caller can resume later."""
-    # Cohere open weights locally is the engine we want, but on 4 CPU cores it measured ~5x SLOWER than
-    # realtime (the 30/12 renal8e run did 18 x 30 s segments in about 48 minutes), so a 52-minute lecture
-    # would take roughly 4.5 hours in Actions - past the job timeout. It is therefore switched on by
-    # COHERE_LOCAL=1 once a GPU host exists (Kaggle free tier: 30 GPU-hours a week, scriptable through the
-    # kernels API), and until then the whisper path stays live so the bot still works tonight.
-    if os.environ.get("COHERE_LOCAL") == "1":
-        return cohere_local(path)
-    k = os.environ.get("GROQ_API_KEY")
-    if not k: raise RuntimeError("no groq key")
-    last = ""
-    for i in range(tries):
-        cmd = ["curl","-s","-D","/tmp/t1hdr.txt","--max-time","300","https://api.groq.com/openai/v1/audio/transcriptions","-H","Authorization: Bearer "+k,
-               "-F","model=whisper-large-v3","-F","file=@"+path,"-F","response_format=verbose_json","-F","temperature=0","-F","timestamp_granularities[]=segment"]
-        if prompt: cmd += ["-F","prompt="+prompt]
-        body = subprocess.run(cmd, capture_output=True, text=True).stdout
-        try: j = json.loads(body)
-        except Exception: j = {"error": {"message": body[:200]}}
-        if j.get("segments") is not None: return j
-        last = str((j.get("error") or {}).get("message") or body[:200])
-        if "per day" in last.lower() or "audio seconds per day" in last.lower(): raise QuotaPause("groq whisper daily cap: " + last[:120])
-        # rev64e: an hourly audio cap is not a failure - wait exactly as long as Groq says and carry on, so a
-        # long lecture finishes instead of dying at the hour mark.
-        m = re.search(r"try again in ([0-9.]+)m?([0-9.]*)s", last)
-        wait = None
-        if m:
-            wait = float(m.group(1)) * (60 if "m" in last[m.start():m.end()] and m.group(1) else 1) + float(m.group(2) or 0)
-        if wait and wait <= 900:
-            print(f"hourly cap: waiting {int(wait)}s then continuing", flush=True)
-            time.sleep(wait + 2); continue
-        time.sleep(min(15 * (i + 1), 60))
-    raise RuntimeError("t1 whisper failed: " + last[:150])
+    """One transcription request per chunk, Cohere open weights only. There is no second engine:
+    if Cohere is not configured the run stops here instead of switching to Whisper."""
+    if os.environ.get("COHERE_LOCAL") != "1":
+        raise RuntimeError("ASR engine is Cohere open weights only: COHERE_LOCAL=1 is required, no fallback engine exists")
+    return cohere_local(path)
 
 def build_transcript_t1(src, out, state):
-    """T1 (ASR_T1=1, off by default): local VAD chunks of ~27 s cut in silences, zero overlap, whisper-large-v3 with language unset and a colloquial style line plus a
+    """T1 (ASR_T1=1, off by default): silence-aligned chunks (T1_CHUNK seconds, cut only in a detected silence, zero overlap), Cohere open weights on the GPU, plus a
     per-lecture glossary, deterministic timestamp merge, no text model touches the transcript. Raw per-chunk responses and a manifest go to OUT (lab artifact)."""
     total = duration(src); spans = asr2.speech_spans(src, dur=total)
     # rev64e: 27 s chunks cost 56 requests on a 24-minute lecture and 124 on a 52-minute one, and Groq's free
@@ -823,7 +710,7 @@ def build_transcript_t1(src, out, state):
                  "no_speech_prob": s.get("no_speech_prob"), "compression_ratio": s.get("compression_ratio")} for s in j["segments"]]
         results.append({"start": c["start"], "segments": segs, "language": j.get("language")}); prompts.append(prompt)
         emitted += " " + " ".join(s["text"] for s in segs)
-        print(f"chunk {i+1}/{len(chunks)} ok (whisper-large-v3/t1)", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
+        print(f"chunk {i+1}/{len(chunks)} ok (cohere-local)", flush=True); print(f"STAGE 2 transcribe {i+1}/{len(chunks)}", flush=True)
         time.sleep(3)
     merged = asr2.merge_chunks(results)
     text = "\n".join(f"[{int(s['start'])//60:02d}:{int(s['start'])%60:02d}] {s['text']}" for s in merged if s["text"].strip())
@@ -831,11 +718,11 @@ def build_transcript_t1(src, out, state):
         os.makedirs(out, exist_ok=True)
         json.dump({"results": results, "prompts": prompts}, open(os.path.join(out, "t1_raw.json"), "w"), ensure_ascii=False)
         flat = [dict(x, start=r["start"] + x["start"], end=r["start"] + x["end"]) for r in results for x in r["segments"] if x.get("avg_logprob") is not None]
-        json.dump({"manifest": asr2.manifest(src, chunks, {"model": "whisper-large-v3", "language": None, "style": "colloq", "glossary": "per-lecture"}, prompts),
+        json.dump({"manifest": asr2.manifest(src, chunks, {"model": "cohere-transcribe-2.0", "language": None, "style": "colloq", "glossary": "per-lecture"}, prompts),
                    "coverage": asr2.coverage_report(merged, spans), "retry_flags": [list(map(str, f)) for f in asr2.flag_bad_segments(flat, spans)]},
                   open(os.path.join(out, "t1_manifest.json"), "w"), ensure_ascii=False, indent=1)
     except Exception as e: print("t1 artifacts failed", str(e)[:100], file=sys.stderr)
-    return text, total, ["whisper-large-v3/t1"]
+    return text, total, ["cohere-local"]
 
 def build_transcript(src, out, state):
     if flag("ASR_T1", "t1"): return build_transcript_t1(src, out, state)
