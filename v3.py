@@ -62,10 +62,26 @@ def gem(prompt, body, mo=30000, tries=2):
             print("v3 gemini call failed (try %d/%d):" % (a + 1, tries), str(e)[:100], flush=True)
             if a + 1 < tries: time.sleep(2)
     return {}
+def _full_spans(n, size=120, cap=6):
+    """Part boundaries for the whole-transcript proposer: ~120 lines a part, at most 6 parts."""
+    parts = min(max(1, (n + size - 1) // size), cap)
+    size = (n + parts - 1) // parts
+    return [(i, min(n, i + size)) for i in range(0, n, size)]
+
+
 def fullctx(text, hint):
-    lines = text.split("\n"); body = "\n".join("%d|%s" % (i, TS.sub("", l)) for i, l in enumerate(lines))
-    r = gem("This is the complete noisy ASR transcript (Egyptian Arabic with English medical terms) of ONE medical lecture. Use your understanding of the whole lecture to find English medical terms that the ASR wrote in Arabic letters or garbled, and give the exact standard English term. Rules: span copied EXACTLY from the line, 1-3 consecutive words; only genuine English medical terms that the lecturer evidently said; never translate ordinary Arabic words; never add content that was not said; skip when unsure. Possible terms (hint only): " + "; ".join(hint[:250]) + ". Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", body)
-    return [("full", str(e["span"]).strip(), str(e["english"]).strip().lower()) for e in (r.get("edits") or []) if isinstance(e, dict) and "span" in e and "english" in e]
+    """One call for a short lecture, several for a long one. A single call on a 50-minute transcript
+    collapsed to a handful of proposals (7 on Renal 8e against 117 on 8d), so the transcript is split
+    and each part is tagged: the per-proposer counts then show full1, full2, ... instead of one full."""
+    lines = text.split("\n"); spans = _full_spans(len(lines)); props = []
+    for k, (a, b) in enumerate(spans):
+        body = "\n".join("%d|%s" % (i, TS.sub("", lines[i])) for i in range(a, b))
+        part = "" if len(spans) == 1 else " This is part %d of %d of the transcript and line numbers are global; only propose fixes for lines in this part." % (k + 1, len(spans))
+        r = gem("This is a noisy ASR transcript (Egyptian Arabic with English medical terms) of ONE medical lecture." + part + " Use your understanding of the lecture to find English medical terms that the ASR wrote in Arabic letters or garbled, and give the exact standard English term. Rules: span copied EXACTLY from the line, 1-3 consecutive words; only genuine English medical terms that the lecturer evidently said; never translate ordinary Arabic words; never add content that was not said; skip when unsure. Possible terms (hint only): " + "; ".join(hint[:250]) + ". Return JSON {\"edits\":[{\"line\":int,\"span\":str,\"english\":str}]}.", body)
+        tag = "full" if len(spans) == 1 else "full%d" % (k + 1)
+        props += [(tag, str(e["span"]).strip(), str(e["english"]).strip().lower()) for e in (r.get("edits") or []) if isinstance(e, dict) and "span" in e and "english" in e]
+    print("v3: full-context parts", [b - a for a, b in spans], flush=True)
+    return props
 def debate(text, topic):
     lines = text.split("\n"); n = len(lines); seg = (n + 2) // 3
     expert = str(topic.get("expert") or "medical educator")
@@ -112,6 +128,8 @@ def improve(text, title, out_dir, prior_dir="priors", write_prior=False):
         props = detector(t1) + fullctx(t1, gl) + debate(t1, topic)
         log["proposals"] = [list(p) for p in props]
         print("v3: proposals by proposer", dict(collections.Counter(t for t, _, _ in props)), flush=True)
+        log["unvetted"] = globals().get("UNVETTED", [0])[0]   # proposals kept without a skeptic verdict (see debate/_verdicts)
+        print("v3: unvetted proposals", log["unvetted"], flush=True)
         final = consensus(t1, props, log)
         if lecture.flag("AR_FIX", "arfix"):   # Arabic letter repair: phrase library + two-proposer consensus proofread; replace-only, logged
             try:
